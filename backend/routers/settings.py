@@ -8,7 +8,7 @@ from pydantic import BaseModel, field_validator
 
 from services import database, auth, security
 
-router = APIRouter(prefix="/api/hr", tags=["settings"])
+router = APIRouter(prefix="/api", tags=["settings"])
 
 _EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
@@ -60,7 +60,7 @@ class SmtpSettingsRequest(BaseModel):
         return v
 
 
-@router.put("/smtp-settings")
+@router.put("/hr/smtp-settings")
 async def update_smtp_settings(
     req: SmtpSettingsRequest,
     current_user: dict = Depends(auth.require_role("hr")),
@@ -102,7 +102,7 @@ async def update_smtp_settings(
     return {"message": "SMTP settings saved successfully."}
 
 
-@router.get("/smtp-settings")
+@router.get("/hr/smtp-settings")
 async def get_smtp_settings(current_user: dict = Depends(auth.require_role("hr"))):
     """
     Retrieve SMTP configuration for the logged-in HR user.
@@ -129,3 +129,98 @@ async def get_smtp_settings(current_user: dict = Depends(auth.require_role("hr")
         # Never return the plaintext or encrypted password — only indicate whether one is set
         "smtp_password": "********" if settings.get("encrypted_smtp_password") else "",
     }
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Name cannot be empty.")
+        if len(v) > 100:
+            raise ValueError("Name must be 100 characters or fewer.")
+        return v
+
+
+class NotificationUpdateRequest(BaseModel):
+    email_alerts: bool
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("New password must be at least 8 characters.")
+        if len(v) > 128:
+            raise ValueError("New password is too long.")
+        return v
+
+
+class DeactivateAccountRequest(BaseModel):
+    password: str
+
+
+@router.put("/settings/profile")
+async def update_profile(
+    req: ProfileUpdateRequest,
+    current_user: dict = Depends(auth.get_current_user)
+):
+    """Update user display name."""
+    success = database.update_user_profile(current_user["user_id"], req.name)
+    if not success:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return {"message": "Profile updated successfully.", "name": req.name}
+
+
+@router.put("/settings/notifications")
+async def update_notifications(
+    req: NotificationUpdateRequest,
+    current_user: dict = Depends(auth.get_current_user)
+):
+    """Update user email alerts notifications setting."""
+    success = database.update_user_notifications(current_user["user_id"], req.email_alerts)
+    if not success:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return {"message": "Notification preferences updated successfully.", "email_alerts": req.email_alerts}
+
+
+@router.put("/settings/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    current_user: dict = Depends(auth.get_current_user)
+):
+    """Verify current password and update it to the new one."""
+    user = database.get_user_by_email(current_user["email"])
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    if not auth.verify_password(req.current_password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Incorrect current password.")
+
+    new_hash = auth.hash_password(req.new_password)
+    database.update_user_password(current_user["email"], new_hash)
+    return {"message": "Password changed successfully."}
+
+
+@router.delete("/settings/deactivate")
+async def deactivate_account(
+    req: DeactivateAccountRequest,
+    current_user: dict = Depends(auth.get_current_user)
+):
+    """Verify password and delete the user account."""
+    user = database.get_user_by_email(current_user["email"])
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    if not auth.verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Incorrect password. Account deactivation cancelled.")
+
+    database.delete_user(current_user["user_id"])
+    return {"message": "Account deactivated successfully."}

@@ -16,6 +16,7 @@ load_dotenv()
 SMTP_EMAIL = os.getenv("SMTP_EMAIL", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_SERVER = os.getenv("SMTP_SERVER", "smtp.gmail.com")
+DEMO_RECIPIENT_EMAIL = os.getenv("DEMO_RECIPIENT_EMAIL", "").strip()
 
 try:
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
@@ -36,6 +37,11 @@ def send_email(to_email: str, subject: str, html_body: str, smtp_config: dict = 
     @param smtp_config: Optional dict with smtp_email, smtp_password, smtp_host, smtp_port.
     @returns: True if the email was sent successfully, False otherwise.
     """
+    recipients = [to_email]
+    if DEMO_RECIPIENT_EMAIL and DEMO_RECIPIENT_EMAIL != to_email:
+        print(f"[DEMO COPY] Sending email to candidate {to_email} and copying demo inbox: {DEMO_RECIPIENT_EMAIL}")
+        recipients.append(DEMO_RECIPIENT_EMAIL)
+
     email = SMTP_EMAIL
     password = SMTP_PASSWORD
     server_host = SMTP_SERVER
@@ -70,14 +76,14 @@ def send_email(to_email: str, subject: str, html_body: str, smtp_config: dict = 
         if server_port == 465:
             with smtplib.SMTP_SSL(server_host, server_port, timeout=_SMTP_TIMEOUT_SECONDS) as server:
                 server.login(email, password)
-                server.sendmail(email, to_email, msg.as_string())
+                server.sendmail(email, recipients, msg.as_string())
         else:
             with smtplib.SMTP(server_host, server_port, timeout=_SMTP_TIMEOUT_SECONDS) as server:
                 server.starttls()
                 server.login(email, password)
-                server.sendmail(email, to_email, msg.as_string())
+                server.sendmail(email, recipients, msg.as_string())
 
-        print(f"[EMAIL SENT] To: {to_email} | Subject: {subject}")
+        print(f"[EMAIL SENT] To: {to_email} (copied to: {DEMO_RECIPIENT_EMAIL}) | Subject: {subject}")
         return True
     except Exception as e:
         print(f"[EMAIL ERROR] Failed to send to {to_email} via {server_host}:{server_port}: {e}")
@@ -165,3 +171,45 @@ def send_rejection_email(to_email: str, candidate_name: str, job_title: str, smt
     </div>
     """
     return send_email(to_email, subject, html_body, smtp_config)
+
+
+def send_password_reset_email(to_email: str, reset_link: str) -> bool:
+    """
+    Send a premium HTML password reset email.
+    If the email cannot be sent due to unconfigured SMTP or other errors,
+    log/print the link to the console for testing.
+    """
+    subject = "Reset Your Password - ResumeAI ATS"
+    html_body = f"""
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 30px; border-radius: 12px 12px 0 0; text-align: center;">
+            <h1 style="color: white; margin: 0; font-size: 24px;">🔑 Password Reset Request</h1>
+        </div>
+        <div style="background: #ffffff; padding: 30px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
+            <p style="font-size: 16px; color: #374151;">Hi there,</p>
+            <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
+                You are receiving this email because a password reset request was made for your account on <strong>ResumeAI ATS</strong>.
+            </p>
+            <div style="text-align: center; margin: 30px 0;">
+                <a href="{reset_link}" style="background-color: #2563eb; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px; display: inline-block; box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);">
+                    Reset Password
+                </a>
+            </div>
+            <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
+                This link will expire in 15 minutes. If you did not make this request, you can safely ignore this email.
+            </p>
+            <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
+            <p style="font-size: 13px; color: #9ca3af; line-height: 1.4; word-break: break-all;">
+                If the button above doesn't work, copy and paste this URL into your browser:<br />
+                <a href="{reset_link}" style="color: #2563eb;">{reset_link}</a>
+            </p>
+        </div>
+    </div>
+    """
+    sent = send_email(to_email, subject, html_body)
+    if not sent:
+        print("\n" + "="*80)
+        print(f"PASSWORD RESET LINK FOR {to_email}: {reset_link}")
+        print("="*80 + "\n")
+    return sent
+

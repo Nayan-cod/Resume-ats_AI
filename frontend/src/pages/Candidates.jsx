@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import Sidebar from '../components/layout/Sidebar';
 import { Users, AlertCircle } from 'lucide-react';
 import { API_URL } from '../lib/config';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * Candidates Database page — shows all screened candidates across all jobs.
@@ -16,6 +17,8 @@ export default function Candidates() {
         fetchCandidates();
     }, []);
 
+    const { authFetch } = useAuth();
+
     /**
      * Fetch all candidate records from the API and update local state.
      * Handles network errors and non-OK responses gracefully.
@@ -24,7 +27,7 @@ export default function Candidates() {
         setLoading(true);
         setError('');
         try {
-            const response = await fetch(`${API_URL}/api/candidates`);
+            const response = await authFetch(`/api/candidates`);
             if (!response.ok) {
                 throw new Error(`Server error: ${response.status} ${response.statusText}`);
             }

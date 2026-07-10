@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Bot, Mail, Lock, User, ArrowRight, Briefcase, Users } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -157,6 +157,18 @@ export default function Login() {
                                 className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
                             />
                         </div>
+
+                        {/* Forgot Password Link */}
+                        {isLogin && (
+                            <div className="text-right mt-1">
+                                <Link
+                                    to="/forgot-password"
+                                    className="text-xs text-blue-400 hover:text-blue-300 hover:underline transition-all"
+                                >
+                                    Forgot Password?
+                                </Link>
+                            </div>
+                        )}
 
                         {/* Error */}
                         {error && (

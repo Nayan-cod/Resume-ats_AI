@@ -37,15 +37,17 @@ def init_db():
             encrypted_smtp_password TEXT,
             smtp_host VARCHAR(255),
             smtp_port INTEGER,
+            email_alerts BOOLEAN DEFAULT TRUE,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
 
-    # Migration for Users table (in case it already existed without SMTP columns)
+    # Migration for Users table (in case it already existed without SMTP/alerts columns)
     c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_email VARCHAR(255)")
     c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS encrypted_smtp_password TEXT")
     c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(255)")
     c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_port INTEGER")
+    c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_alerts BOOLEAN DEFAULT TRUE")
 
     # Jobs table
     c.execute('''
@@ -108,12 +110,12 @@ def create_user(email: str, password_hash: str, name: str, role: str) -> dict:
     @param password_hash: Bcrypt-hashed password string.
     @param name: The user's display name.
     @param role: Either 'hr' or 'candidate'.
-    @returns: Dict with id, email, name, and role.
+    @returns: Dict with id, email, name, role, and email_alerts.
     """
     conn = get_conn()
     c = conn.cursor()
     c.execute(
-        'INSERT INTO users (email, password_hash, name, role) VALUES (%s, %s, %s, %s) RETURNING id, email, name, role',
+        'INSERT INTO users (email, password_hash, name, role) VALUES (%s, %s, %s, %s) RETURNING id, email, name, role, email_alerts',
         (email, password_hash, name, role)
     )
     user = dict(c.fetchone())
@@ -126,11 +128,11 @@ def get_user_by_email(email: str) -> dict | None:
     Look up a user by their email address.
 
     @param email: The email address to search for.
-    @returns: Dict with id, email, password_hash, name, role — or None if not found.
+    @returns: Dict with id, email, password_hash, name, role, email_alerts — or None if not found.
     """
     conn = get_conn()
     c = conn.cursor()
-    c.execute('SELECT id, email, password_hash, name, role FROM users WHERE email = %s', (email,))
+    c.execute('SELECT id, email, password_hash, name, role, email_alerts FROM users WHERE email = %s', (email,))
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
@@ -140,14 +142,84 @@ def get_user_by_id(user_id: int) -> dict | None:
     Retrieve a user by their primary key (safe fields only — no password_hash).
 
     @param user_id: The user's database ID.
-    @returns: Dict with id, email, name, role — or None if not found.
+    @returns: Dict with id, email, name, role, email_alerts — or None if not found.
     """
     conn = get_conn()
     c = conn.cursor()
-    c.execute('SELECT id, email, name, role FROM users WHERE id = %s', (user_id,))
+    c.execute('SELECT id, email, name, role, email_alerts FROM users WHERE id = %s', (user_id,))
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
+
+def update_user_password(email: str, password_hash: str) -> bool:
+    """
+    Update the password hash for a user by email.
+
+    @param email: The user's email address.
+    @param password_hash: The new bcrypt password hash.
+    @returns: True if the user was updated, False otherwise.
+    """
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute(
+        'UPDATE users SET password_hash = %s WHERE email = %s',
+        (password_hash, email)
+    )
+    rows_affected = c.rowcount
+    conn.commit()
+    conn.close()
+    return rows_affected > 0
+
+def update_user_profile(user_id: int, name: str) -> bool:
+    """Update a user's display name."""
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute('UPDATE users SET name = %s WHERE id = %s', (name, user_id))
+    rows_affected = c.rowcount
+    conn.commit()
+    conn.close()
+    return rows_affected > 0
+
+def update_user_notifications(user_id: int, email_alerts: bool) -> bool:
+    """Update a user's notification preferences."""
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute('UPDATE users SET email_alerts = %s WHERE id = %s', (email_alerts, user_id))
+    rows_affected = c.rowcount
+    conn.commit()
+    conn.close()
+    return rows_affected > 0
+
+def delete_user(user_id: int) -> bool:
+    """Permanently delete a user account."""
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute('DELETE FROM users WHERE id = %s', (user_id,))
+    rows_affected = c.rowcount
+    conn.commit()
+    conn.close()
+    return rows_affected > 0
+
+def get_applications_by_hr(hr_id: int) -> list:
+    """Retrieve all applications for jobs posted by the specified HR user."""
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute('''
+        SELECT a.id, a.job_id, a.user_id, a.resume_filename, a.resume_path,
+               a.ai_score, a.ai_decision, a.ai_justification, a.hr_status,
+               a.candidate_name, a.candidate_role, a.email_sent, a.created_at,
+               u.name as applicant_name, u.email as applicant_email,
+               j.title as job_title
+        FROM applications a
+        JOIN users u ON a.user_id = u.id
+        JOIN jobs j ON a.job_id = j.id
+        WHERE j.hr_id = %s
+        ORDER BY a.created_at DESC
+    ''', (hr_id,))
+    rows = c.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
 
 # ── Job Functions ──
 
@@ -190,7 +262,8 @@ def get_jobs_by_hr(hr_id: int) -> list:
     c = conn.cursor()
     c.execute('''
         SELECT j.id, j.title, j.description, j.hr_id, j.created_at,
-               (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id) as application_count
+               (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id) as application_count,
+               (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id AND a.hr_status = 'pending') as pending_count
         FROM jobs j
         WHERE j.hr_id = %s
         ORDER BY j.created_at DESC

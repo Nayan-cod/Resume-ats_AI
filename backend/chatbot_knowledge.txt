@@ -128,3 +128,37 @@ Website Component & Page Details
    - Job Board: Lists open jobs posted by recruiters, including job titles, descriptions, and HR names.
    - Application Upload: Drag-and-Drop area allowing candidates to upload their PDF resume.
    - Application Status Table: Lists jobs applied to, showing job details, applied date, AI score, AI decision, and current HR status.
+
+---
+
+Detailed AI Resume Screening Process:
+The ATS uses a multi-stage pipeline to evaluate candidate resumes:
+1. **PDF Conversion**: When a candidate uploads their resume, the backend converter (Docling) converts the PDF into structured Markdown, retaining columns, bullet points, headers, and layouts.
+2. **PII Anonymization (Microsoft Presidio & spaCy)**: Before sending any resume data to the Large Language Model (LLM), the text passes through a privacy layer. SpaCy models detect text patterns and Microsoft Presidio analyzes the content, replacing private names, email addresses, phone numbers, and location details with anonymous placeholders (e.g. [REDACTED_NAME]). This ensures data privacy and eliminates unconscious recruiter bias during screening.
+3. **LLM Evaluation (Qwen)**: The job description (up to 5,000 characters) and the full parsed resume text (up to 16,000 characters) are sent directly to the Qwen LLM. 
+4. **Scoring Breakdown**: The LLM evaluates alignment and scores the candidate out of 100 based on:
+   - *Skills Match (up to 40 points)*: Key technical and soft skills requested in the JD.
+   - *Experience Relevance (up to 30 points)*: Relevance and timeline of prior experience (freshers are automatically awarded the full 30 points).
+   - *Project Complexity (up to 20 points)*: Projects, impact, and complexity.
+   - *Education alignment (up to 10 points)*: Degree fields and credentials.
+5. **Real-time Push**: The evaluation JSON is parsed and immediately broadcasted to the HR dashboard using WebSockets.
+
+---
+
+How HR Recruiters Can Add Custom SMTP Settings:
+Each HR user can configure their own outbound SMTP email server to send candidate decision emails from their domain.
+To configure SMTP settings:
+1. Log in to the recruiter dashboard on the platform.
+2. Click **Settings** in the left sidebar menu.
+3. Go to the **Email SMTP** tab.
+4. Enter your SMTP details:
+   - **SMTP Host**: The outgoing mail server hostname (e.g. `smtp.gmail.com` for Gmail, `smtp.office365.com` for Office 365, etc.).
+   - **SMTP Port**: The port used (typically `587` for STARTTLS or `465` for SSL/TLS).
+   - **SMTP Email (From Address)**: The email address sending the mails.
+   - **SMTP Password / App Password**: Your account password (Note: For Gmail accounts, you must create and enter a 16-character Google App Password rather than your standard account password).
+5. Click **Save Changes**.
+
+Security & Encryption details for SMTP settings:
+- Once saved, your SMTP password is encrypted on the backend server using AES-256 encryption via a secure Fernet key (configured via `SMTP_ENCRYPTION_KEY`).
+- Plaintext password keys are never saved in the database or returned back to the browser; the form only shows a redacted indicator `********` once credentials have been set.
+

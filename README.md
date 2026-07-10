@@ -124,6 +124,67 @@ You can run the entire workspace using the provided [`Makefile`](file:///c:/Coll
 
 ---
 
+### 💻 Running the Project Step-by-Step (Manual / Windows Setup)
+
+If you are on Windows or do not have `make` installed, follow these manual steps to get the project up and running:
+
+#### 1. Setup the Backend
+1. Open a new terminal and navigate to the `backend` directory:
+   ```bash
+   cd backend
+   ```
+2. Create a Python virtual environment:
+   ```bash
+   python -m venv venv
+   ```
+3. Activate the virtual environment:
+   * **Windows (PowerShell)**:
+     ```powershell
+     .\venv\Scripts\Activate.ps1
+     ```
+   * **Windows (Command Prompt)**:
+     ```cmd
+     .\venv\Scripts\activate.bat
+     ```
+   * **macOS / Linux**:
+     ```bash
+     source venv/bin/activate
+     ```
+4. Install all Python dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+5. Configure environment variables:
+   * Copy the `.env.example` file to `.env`:
+     ```bash
+     cp .env.example .env
+     ```
+   * Open the `.env` file and fill in your credentials (such as `HUGGINGFACEHUB_API_TOKEN`, `DATABASE_URL`, `SMTP_EMAIL`, `SMTP_PASSWORD`, and `DEMO_RECIPIENT_EMAIL`).
+6. Start the FastAPI backend server:
+   ```bash
+   python main.py
+   ```
+
+#### 2. Setup the Frontend
+1. Open a second terminal window and navigate to the `frontend` directory:
+   ```bash
+   cd frontend
+   ```
+2. Install the Node.js package dependencies:
+   ```bash
+   npm install
+   ```
+3. Start the Vite React development server:
+   ```bash
+   npm run dev
+   ```
+
+#### 3. Access the Applications
+* **Frontend Web App**: Open your browser and navigate to `http://localhost:5173` to log in as an HR or Candidate.
+* **FastAPI Docs (Swagger UI)**: Navigate to `http://localhost:8001/docs` to view and test backend routes.
+
+---
+
 ## ⚙️ Environment Configuration
 
 Here are the key environment configurations required in [`backend/.env`](file:///c:/College/Resume-ats_AI/backend/.env):
@@ -145,23 +206,9 @@ Here are the key environment configurations required in [`backend/.env`](file://
 > 
 > **How to make it work:**
 > * **Option A (Local Testing)**: Test it locally on your computer using standard Gmail SMTP on port `587`, as local ISPs do not block SMTP traffic.
-> * **Option B (Free Production Bypass)**: Configure your global fallback and HR custom settings to use an SMTP relay provider (such as Brevo) that supports **Port `2525`** (which Render does *not* block).
-> * **Option C (Clean Production Setup)**: Upgrade your Render Web Service to any paid tier (starting at $7/month), which instantly unblocks ports `587` and `465`.
+
+> * **Option B (Clean Production Setup)**: Upgrade your Render Web Service to any paid tier (starting at $7/month), which instantly unblocks ports `587` and `465`.
 > 
 > For full details, see the [Deployment & Troubleshooting Guide](file:///c:/College/Resume-ats_AI/documents/documentation/deployment_troubleshooting.md#Issue-7b-HR-Email-Settings--SMTP-Port-Blocks-on-Render-Free-Tier).
 
 ---
-
-## 🤖 n8n Automation (Optional)
-
-The application is structured to trigger optional webhook notifications to an **n8n** server for:
-1.  **Backup Storage**: Automatically uploading candidate resume PDFs to a secure company Google Drive directory.
-2.  **Custom Email Workflows**: Sending complex HTML selection or rejection updates to applicants based on recruiter status adjustments.
-
-To configure n8n, point the webhook configurations in your settings router to your active n8n trigger URL.
-
----
-
-## 📝 License
-
-This project is licensed under the MIT License.

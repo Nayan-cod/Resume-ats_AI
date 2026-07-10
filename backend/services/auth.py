@@ -108,3 +108,33 @@ def require_role(role: str):
             raise HTTPException(status_code=403, detail=f"Access denied. Requires '{role}' role.")
         return current_user
     return role_checker
+
+
+def create_reset_token(email: str) -> str:
+    """
+    Create a secure, signed JWT token for resetting a password.
+    Expires in 15 minutes.
+    """
+    payload = {
+        "email": email,
+        "purpose": "password_reset",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=15)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def decode_reset_token(token: str) -> str:
+    """
+    Decode and verify a password reset token.
+    Returns the associated email.
+    """
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("purpose") != "password_reset":
+            raise HTTPException(status_code=400, detail="Invalid token purpose.")
+        return payload.get("email")
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=400, detail="Reset link has expired.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=400, detail="Invalid reset link.")
+

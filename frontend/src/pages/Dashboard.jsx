@@ -291,14 +291,19 @@ ResumeAI ATS Platform`
                                 <button
                                     key={job.id}
                                     onClick={() => selectJob(job)}
-                                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
+                                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 relative ${
                                         selectedJob?.id === job.id
                                             ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
                                             : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
                                     }`}
                                 >
                                     <Briefcase size={14} />
-                                    {job.title}
+                                    <span className="flex items-center gap-1.5">
+                                        {job.title}
+                                        {job.pending_count > 0 && (
+                                            <span className="w-2 h-2 rounded-full bg-red-500 inline-block animate-pulse" title="Pending applications need review"></span>
+                                        )}
+                                    </span>
                                     <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                         selectedJob?.id === job.id ? 'bg-white/20' : 'bg-gray-100'
                                     }`}>

@@ -5,7 +5,7 @@ import re
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, field_validator
 
-from services import database, auth
+from services import database, auth, email_service
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -147,3 +147,73 @@ async def get_me(current_user: dict = Depends(auth.get_current_user)):
     if not user:
         raise HTTPException(status_code=404, detail="User account not found.")
     return user
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not _EMAIL_RE.match(v):
+            raise ValueError("Invalid email address format.")
+        return v
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
+        if len(v) > 128:
+            raise ValueError("Password is too long (max 128 characters).")
+        return v
+
+
+@router.post("/forgot-password")
+async def forgot_password(req: ForgotPasswordRequest, request: Request):
+    """
+    Initiate the password reset flow. Generates a secure token
+    and sends it via email or fallback to stdout logs.
+    """
+    email = req.email
+    user = database.get_user_by_email(email)
+    
+    # Intentionally vague response if user does not exist to prevent email enumeration
+    if not user:
+        return {"message": "If the email is registered, a password reset link has been sent."}
+
+    token = auth.create_reset_token(email)
+    
+    # Dynamically determine the origin to build the link
+    origin = request.headers.get("origin") or "http://localhost:5173"
+    reset_link = f"{origin}/reset-password?token={token}"
+    
+    # Send email
+    email_service.send_password_reset_email(email, reset_link)
+    
+    return {"message": "If the email is registered, a password reset link has been sent."}
+
+
+@router.post("/reset-password")
+async def reset_password(req: ResetPasswordRequest):
+    """
+    Validate the reset token and set the new password in database.
+    """
+    email = auth.decode_reset_token(req.token)
+    
+    # Generate new hash
+    new_hash = auth.hash_password(req.password)
+    
+    # Update DB
+    updated = database.update_user_password(email, new_hash)
+    if not updated:
+        raise HTTPException(status_code=404, detail="User account not found.")
+        
+    return {"message": "Your password has been successfully reset."}
+

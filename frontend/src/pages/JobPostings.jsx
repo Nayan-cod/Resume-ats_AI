@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import Sidebar from '../components/layout/Sidebar';
 import { Briefcase, FileText, AlertCircle } from 'lucide-react';
 import { API_URL } from '../lib/config';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * Job Postings page — displays all HR-posted jobs in a card grid.
@@ -19,6 +20,8 @@ export default function JobPostings() {
         fetchJobs();
     }, []);
 
+    const { token, user } = useAuth();
+
     /**
      * Fetch all public job postings from the API and update local state.
      * Handles network errors and non-OK responses with a user-friendly message.
@@ -27,7 +30,12 @@ export default function JobPostings() {
         setLoading(true);
         setError('');
         try {
-            const response = await fetch(`${API_URL}/api/jobs`);
+            const url = user?.role === 'hr' ? `${API_URL}/api/hr/jobs` : `${API_URL}/api/jobs`;
+            const headers = {};
+            if (token) {
+                headers['Authorization'] = `Bearer ${token}`;
+            }
+            const response = await fetch(url, { headers });
             if (!response.ok) {
                 throw new Error(`Server error: ${response.status} ${response.statusText}`);
             }

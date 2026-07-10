@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
 import CandidateDashboard from './pages/CandidateDashboard';
 import Candidates from './pages/Candidates';
@@ -49,6 +51,8 @@ function AppRoutes() {
       <Route path="/" element={<Landing />} />
       <Route path="/screen" element={<PublicScreen />} />
       <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       
       {/* Protected — Both roles */}
       <Route path="/dashboard" element={

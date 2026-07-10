@@ -116,47 +116,14 @@ async def evaluate_candidate(resume_text: str, job_description: str) -> dict:
     @param job_description: The job description text to match the resume against.
     @returns: Dict with candidate_name, candidate_role, score (0-100), decision, and justification list.
     """
-    # Cap inputs to avoid exceeding LLM context limits and controlling API costs
-    resume_text = resume_text[:8000]
-    job_description = job_description[:2000]
-
-    text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
-    chunks = text_splitter.split_text(resume_text)
-
-    context_text = resume_text[:4000]  # safe fallback
-    try:
-        from qdrant_client import QdrantClient
-        from qdrant_client.http import models as qdrant_models
-
-        client = QdrantClient(location=":memory:")
-        vector_size = len(embeddings.embed_query("test"))
-
-        client.create_collection(
-            collection_name="resume_chunks",
-            vectors_config=qdrant_models.VectorParams(
-                size=vector_size,
-                distance=qdrant_models.Distance.COSINE,
-            ),
-        )
-
-        store = SimpleQdrantVectorStore(
-            client=client,
-            collection_name="resume_chunks",
-            embeddings=embeddings,
-        )
-        store.add_texts(chunks)
-
-        query = "skills experience qualifications " + job_description[:200]
-        found_docs = store.similarity_search(query, k=5)
-        context_text = "\n\n".join(doc.page_content for doc in found_docs)
-
-    except Exception as exc:
-        print(f"[Matcher] Qdrant error: {exc}. Falling back to full text.")
+    # Cap inputs to a generous limit to avoid LLM context overflow while retaining complete content
+    resume_text = resume_text[:16000]
+    job_description = job_description[:5000]
 
     messages = [
         SystemMessage(content=_SYSTEM_PROMPT),
         HumanMessage(
-            content=f"JD: {job_description[:1000]}\n\nResume: {context_text[:2000]}"
+            content=f"JD: {job_description}\n\nResume: {resume_text}"
         ),
     ]
 

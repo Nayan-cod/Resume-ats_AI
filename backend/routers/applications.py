@@ -448,17 +448,18 @@ async def release_emails(
 
 
 @router.get("/candidates")
-async def get_all_candidates():
+async def get_all_candidates(current_user: dict = Depends(auth.require_role("hr"))):
     """
-    Return all candidate applications in the system, formatted for the Candidates view (HR only).
+    Return candidate applications for jobs posted by the logged-in HR, formatted for the Candidates view.
 
+    @param current_user: Injected HR user from auth dependency.
     @returns: List of simplified candidate dicts with name, role, score, and decision.
     @raises HTTPException 500: If the database query fails.
     """
     try:
-        apps = database.get_all_applications()
+        apps = database.get_applications_by_hr(current_user["user_id"])
     except Exception as exc:
-        print(f"[APPS ERROR] Failed to fetch all candidates: {exc}")
+        print(f"[APPS ERROR] Failed to fetch candidates for HR {current_user['user_id']}: {exc}")
         raise HTTPException(status_code=500, detail="Failed to load candidate database.")
 
     return [
@@ -468,7 +469,8 @@ async def get_all_candidates():
             "candidate_role": app["candidate_role"] or "N/A",
             "score": app["ai_score"],
             "decision": app["ai_decision"],
-            "timestamp": str(app["created_at"])
+            "timestamp": str(app["created_at"]),
+            "job_title": app.get("job_title", "N/A")
         }
         for app in apps
     ]
