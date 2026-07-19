@@ -28,12 +28,7 @@ graph TD
         BE -->|Reasoning, Scoring & QA| LLM[HuggingFace: Qwen / Llama]
     end
 
-    %% Automatic Workflows
-    BE -.->|Trigger Automation| n8n[n8n Workflow Engine]
-    n8n -.->|Uploads| GDrive[Google Drive]
-    n8n -.->|Notification Emails| SMTP[Gmail SMTP Service]
-```
-
+  
 ---
 
 ## ✨ Feature Highlights
