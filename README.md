@@ -28,11 +28,15 @@ graph TD
         BE -->|Reasoning, Scoring & QA| LLM[HuggingFace: Qwen / Llama]
     end
 
+<<<<<<< HEAD
     %% Automatic Workflows
 
     BE -.->|Notification Emails| SMTP[Gmail SMTP Service]
 ```
 
+=======
+  
+>>>>>>> cd327db21cf7335fb7002830559e42779ebec0f1
 ---
 
 ## ✨ Feature Highlights
