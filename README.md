@@ -22,16 +22,15 @@ graph TD
     subgraph Backend Services
         BE -->|User & Application DB| DB[(SQLite / PostgreSQL)]
         BE -->|Parse PDF| Docling[Docling Parser]
-        BE -->|Detect & Redact PII| Presidio[Microsoft Presidio + spaCy]
+        BE -->|Detect & Redact PII| CustomAnonymizer[Custom PII Anonymizer]
         BE -->|Generate Embeddings| SentenceTrans[all-MiniLM-L6-v2 Embeddings]
         BE -->|Semantic Similarity Vector DB| Qdrant[(Qdrant In-Memory Vector Store)]
         BE -->|Reasoning, Scoring & QA| LLM[HuggingFace: Qwen / Llama]
     end
 
     %% Automatic Workflows
-    BE -.->|Trigger Automation| n8n[n8n Workflow Engine]
-    n8n -.->|Uploads| GDrive[Google Drive]
-    n8n -.->|Notification Emails| SMTP[Gmail SMTP Service]
+
+    BE -.->|Notification Emails| SMTP[Gmail SMTP Service]
 ```
 
 ---
@@ -42,10 +41,10 @@ graph TD
     *   **Candidate Portal**: Job listing views, resume upload dropzones, application status logs, and feedback notifications.
     *   **Recruiter Portal**: Job creation forms, candidate rosters sorted by AI score, visual analysis graphs, and status controls (Approve/Reject).
 *   🤖 **AI Screen & Match scoring**: Evaluates candidate resumes against target job descriptions, outputting a match score (0-100), detailed strengths/weaknesses justification, and interview question suggestions.
-*   🔒 **PII Redaction & Privacy**: Integrates Microsoft Presidio and spaCy to search for and anonymize sensitive information (names, emails, phones) before parsing/sending to external LLMs, ensuring unbiased hiring.
+*   🔒 **PII Redaction & Privacy**: Uses a high-precision custom PII anonymizer targeting names, email addresses, phone numbers, and social URLs to eliminate unconscious bias during candidate screening.
 *   💬 **AI Assistant (RAG Chatbot)**: Includes a real-time virtual assistant to answer questions about candidate applications or platform capabilities.
 *   ⚡ **Real-Time WebSockets**: Instantly pushes recruitment progress, application receipts, and processing completions directly to the frontend dashboards.
-*   📬 **Automated Email Notifications**: Integrates SMTP (with Fernet encrypted credentials) and supports n8n automation for select/reject candidate communications.
+*   📬 **Automated Email Notifications**: Integrates SMTP (with Fernet encrypted credentials) and supports automation for select/reject candidate communications.
 
 ---
 
@@ -54,7 +53,7 @@ graph TD
 ### Backend
 *   **Framework**: FastAPI (Python 3.10+)
 *   **Parsing**: Docling (high-fidelity PDF-to-Markdown)
-*   **PII Anonymization**: Microsoft Presidio Analyzer & Anonymizer + `en_core_web_lg` spaCy models
+*   **PII Anonymization**: Custom Regex & Anchor-Based Redactor (Name, Email, Phone, Social URLs)
 *   **Orchestration**: LangChain, LangChain Hugging Face, and LangSmith (optional tracing)
 *   **Vector Database**: Qdrant (In-Memory collection)
 *   **Primary DB**: SQLite (for zero-setup dev) and PostgreSQL (for production)
@@ -137,7 +136,7 @@ If you are on Windows or do not have `make` installed, follow these manual steps
    ```bash
    python -m venv venv
    ```
-3. Activate the virtual environment:
+3. Activate the virtual environment:(.\venv\Scripts\Activate  )
    * **Windows (PowerShell)**:
      ```powershell
      .\venv\Scripts\Activate.ps1

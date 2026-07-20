@@ -134,11 +134,13 @@ export default function Analytics() {
                         {/* Hiring Timeline */}
                         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col">
                              <h3 className="text-lg font-bold text-gray-900 mb-6">Application Trends</h3>
-                             <div className="h-80 flex-1 flex items-center justify-center">
+                             <div className="h-80 w-full">
                                 {timelineData.length === 0 ? (
-                                    <div className="text-center py-12 text-gray-400 text-sm">
-                                        <Users className="mx-auto mb-2 text-gray-300" size={32} />
-                                        No application trends data available yet.
+                                    <div className="w-full h-full flex items-center justify-center text-center py-12 text-gray-400 text-sm">
+                                        <div>
+                                            <Users className="mx-auto mb-2 text-gray-300" size={32} />
+                                            No application trends data available yet.
+                                        </div>
                                     </div>
                                 ) : (
                                     <ResponsiveContainer width="100%" height="100%">
@@ -158,11 +160,13 @@ export default function Analytics() {
                         {/* Status Distribution */}
                         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col">
                              <h3 className="text-lg font-bold text-gray-900 mb-6">Pipeline Status</h3>
-                             <div className="h-80 flex-1 flex items-center justify-center">
+                             <div className="h-80 w-full">
                                 {statusData.every(item => item.value === 0) ? (
-                                    <div className="text-center py-12 text-gray-400 text-sm">
-                                        <TrendingUp className="mx-auto mb-2 text-gray-300" size={32} />
-                                        No pipeline data available yet.
+                                    <div className="w-full h-full flex items-center justify-center text-center py-12 text-gray-400 text-sm">
+                                        <div>
+                                            <TrendingUp className="mx-auto mb-2 text-gray-300" size={32} />
+                                            No pipeline data available yet.
+                                        </div>
                                     </div>
                                 ) : (
                                     <ResponsiveContainer width="100%" height="100%">
@@ -199,11 +203,13 @@ export default function Analytics() {
                     {/* Skills Breakdown */}
                      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col">
                              <h3 className="text-lg font-bold text-gray-900 mb-6">Top Skills Detected</h3>
-                             <div className="h-64 flex-1 flex items-center justify-center">
+                             <div className="h-64 w-full">
                                 {skillsData.length === 0 ? (
-                                    <div className="text-center py-12 text-gray-400 text-sm">
-                                        <AlertCircle className="mx-auto mb-2 text-gray-300" size={32} />
-                                        No candidate skills data detected yet.
+                                    <div className="w-full h-full flex items-center justify-center text-center py-12 text-gray-400 text-sm">
+                                        <div>
+                                            <AlertCircle className="mx-auto mb-2 text-gray-300" size={32} />
+                                            No candidate skills data detected yet.
+                                        </div>
                                     </div>
                                 ) : (
                                     <ResponsiveContainer width="100%" height="100%">

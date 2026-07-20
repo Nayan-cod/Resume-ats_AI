@@ -167,15 +167,26 @@ async def apply_to_job(
             if os.path.exists(temp_path):
                 os.remove(temp_path)
 
-        clean_text = privacy.anonymize_text(parsed_text)
+        # Fetch user's real name and email to perform high-precision PII redaction
+        user_record = database.get_user_by_id(current_user["user_id"])
+        c_name = user_record.get("name") if user_record else None
+        c_email = user_record.get("email") if user_record else None
+
+        clean_text = privacy.anonymize_text(parsed_text, candidate_name=c_name, candidate_email=c_email)
         result = await matcher.evaluate_candidate(clean_text, job["description"])
+
+        # Clean candidate_name extracted by LLM to avoid saving redacted placeholders (e.g. "[NAME]") in the database
+        extracted_name = result.get("candidate_name", "").strip()
+        cleaned_extracted_name = ""
+        if extracted_name and not any(p in extracted_name.lower() for p in ["[name]", "redacted", "unknown", "candidate", "error", "n/a"]):
+            cleaned_extracted_name = extracted_name
 
         database.update_application_ai(
             app_id=application["id"],
             score=result.get("score", 0),
             decision=result.get("decision", "Error"),
             justification=json.dumps(result.get("justification", [])),
-            candidate_name=result.get("candidate_name", ""),
+            candidate_name=cleaned_extracted_name,
             candidate_role=result.get("candidate_role", ""),
         )
         await ws_manager.broadcast({

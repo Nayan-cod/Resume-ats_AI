@@ -652,3 +652,19 @@ def get_public_stats() -> dict:
         "total_selected": 0
     }
 
+
+def clear_application_resume(app_id: int):
+    """
+    Clear the resume path and filename for an application (called when PDF is deleted).
+    """
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute(
+        '''UPDATE applications
+           SET resume_path = '', resume_filename = ''
+           WHERE id = %s''',
+        (app_id,)
+    )
+    conn.commit()
+    conn.close()
+

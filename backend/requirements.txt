@@ -3,6 +3,7 @@ uvicorn
 python-multipart
 python-dotenv
 pypdf
+docling
 langchain
 langchain-community
 langchain-huggingface

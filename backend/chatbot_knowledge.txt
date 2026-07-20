@@ -33,13 +33,14 @@ HR/Recruiter Features:
 - Detailed AI scoring (0-100) and actionable reasoning (matching skills, missing skills, projects complexity, and experience relevance).
 - Real-time updates: whenever a candidate applies, the dashboard updates instantly using WebSockets.
 - Decision panel: select "Approve" or "Reject" to trigger automated emails (via SMTP) to candidates with their status.
+- Automatic Resume Deletion: As soon as HR makes an Approve or Reject decision, the PDF resume is permanently deleted from Supabase cloud storage to protect candidate privacy. Only the screening score and justification remain in the PostgreSQL database.
 
 Frequently Asked Questions (FAQs):
 Q: What types of files are supported for resume upload?
 A: Currently, only PDF format (.pdf) is supported.
 
 Q: Is my candidate data secure?
-A: Yes. All uploaded resumes are saved securely in the backend server upload storage. Resume parsing and similarity calculations are executed using an in-memory database and only relevant portions are evaluated by the AI model. No personal candidate details are sent to external third parties.
+A: Yes. All uploaded resumes are saved securely in Supabase Cloud Storage. Furthermore, as soon as the HR recruiter approves or rejects an application, the candidate's PDF resume file is permanently deleted from storage, and only the AI score and matching justification are retained in the database for tracking. No personal candidate details are sent to external third parties.
 
 Q: What model is used for matching?
 A: The system uses Qwen/Qwen2.5-7B-Instruct for matching reasoning and sentence-transformers/all-MiniLM-L6-v2 for semantic embeddings.
@@ -77,17 +78,16 @@ Step-by-Step Resume Screening Workflow:
 
 1. Document Parsing (Docling):
    - User uploads a PDF resume.
-   - Backend saves it temporarily in the `uploads/` or `temp/` folder.
-   - Docling converts the PDF into structured Markdown text, preserving formatting and layout.
-2. Chunking & Embedding:
-   - The full resume text is split into chunks of 500 characters with 50 characters of overlap using the `RecursiveCharacterTextSplitter`.
-   - Each chunk is embedded into a dense vector using the `all-MiniLM-L6-v2` model.
-3. Retrieval (RAG via Qdrant):
-   - The chunk vectors are stored in an in-memory Qdrant collection.
-   - The Job Description is also embedded.
-   - A semantic similarity search retrieves the top 5 resume chunks most relevant to the JD (matching skills, experience, qualifications).
-   - These retrieved chunks form the context.
-4. Reasoning & Scoring (Qwen LLM):
+   - Backend saves it temporarily in the `temp/` folder.
+   - Docling converts the PDF into structured Markdown text, preserving formatting, columns, lists, and layout. It falls back to pypdf on error.
+2. Privacy Redaction:
+   - The parsed resume is processed by the Custom PII Anonymizer, which targets and masks candidate names (using database matching), email addresses, phone numbers, and social URLs (LinkedIn, GitHub).
+3. LLM Matching & Scoring (Qwen LLM):
+   - The full anonymized resume (up to 16,000 characters) and Job Description (up to 5,000 characters) are sent directly to the Qwen/Qwen2.5-7B-Instruct LLM.
+   - The LLM scores the candidate based on a point rubric (Skills: 40, Experience: 30, Projects: 20, Education: 10) and returns a structured JSON scorecard.
+4. Post-Processing & Real-time Update:
+   - The backend cleans up any name placeholders from the JSON and updates PostgreSQL.
+   - Real-time updates are pushed via WebSockets to the HR Recruiter dashboard.
    - A prompt is constructed with recruiter role guidelines.
    - The LLM analyzes the match and outputs a structured JSON:
      * candidate_name
@@ -133,9 +133,9 @@ Website Component & Page Details
 
 Detailed AI Resume Screening Process:
 The ATS uses a multi-stage pipeline to evaluate candidate resumes:
-1. **PDF Conversion**: When a candidate uploads their resume, the backend converter (Docling) converts the PDF into structured Markdown, retaining columns, bullet points, headers, and layouts.
-2. **PII Anonymization (Microsoft Presidio & spaCy)**: Before sending any resume data to the Large Language Model (LLM), the text passes through a privacy layer. SpaCy models detect text patterns and Microsoft Presidio analyzes the content, replacing private names, email addresses, phone numbers, and location details with anonymous placeholders (e.g. [REDACTED_NAME]). This ensures data privacy and eliminates unconscious recruiter bias during screening.
-3. **LLM Evaluation (Qwen)**: The job description (up to 5,000 characters) and the full parsed resume text (up to 16,000 characters) are sent directly to the Qwen LLM. 
+1. **PDF Conversion**: When a candidate uploads their resume, the backend converter (Docling with automated pypdf fallback) converts the PDF into structured Markdown, retaining columns, bullet points, headers, and layouts.
+2. **PII Anonymization**: Before sending any resume data to the Large Language Model (LLM), the text passes through a custom privacy layer. It uses regex and database-matched candidate metadata to redact names, email addresses, phone numbers, and social URLs (LinkedIn, GitHub) with anonymous placeholders like [NAME] and [EMAIL]. This ensures data privacy and eliminates unconscious recruiter bias during screening.
+3. **LLM Evaluation (Qwen)**: The job description (up to 5,000 characters) and the full anonymized resume text (up to 16,000 characters) are sent directly to the Qwen LLM. 
 4. **Scoring Breakdown**: The LLM evaluates alignment and scores the candidate out of 100 based on:
    - *Skills Match (up to 40 points)*: Key technical and soft skills requested in the JD.
    - *Experience Relevance (up to 30 points)*: Relevance and timeline of prior experience (freshers are automatically awarded the full 30 points).
