@@ -29,65 +29,64 @@ ResumeAI is a modern, AI-driven Applicant Tracking System (ATS) designed to stre
 ### AI & Text Processing:
 * **PDF Converter (Docling):** An IBM-developed layout analysis tool. It reads PDF structures, tables, lists, and multi-column formats, converting them into structured Markdown. It features an automated fallback to `pypdf` in case of errors.
 * **PII Redactor (Custom Regex-Based Anonymizer):** A fast, zero-dependency, and Pydantic v2 compatible anonymization pipeline. It masks candidate names (using database-matched target anchors), email addresses, phone numbers, and social URLs (LinkedIn, GitHub) to eliminate bias and protect candidate privacy.
-* **LLM Models:**
-  * **Evaluation Model:** `Qwen/Qwen2.5-7B-Instruct` via Hugging Face Endpoint API. Chosen for its strict adherence to structured JSON schemas, technical terminology accuracy, and 32k token window.
-  * **Chatbot Model:** `meta-llama/Llama-3.1-8B-Instruct`. Chosen for its excellent conversational qualities and system prompt guardrails.
-  * **Embeddings Model:** `sentence-transformers/all-MiniLM-L6-v2` for generating dense 384-dimensional semantic vectors.
-* **LLM Observability & Tracing (LangSmith):** Integrated natively via LangChain. By configuring tracing environment variables (`LANGCHAIN_TRACING_V2=true` and a valid API key), all prompt constructions, model calls, token usages, and response latencies are sent to LangSmith for real-time monitoring and prompt debugging.
+* **LLM & Embeddings Models (via `llm_client.py`):**
+  * **Unified Client:** `backend/services/llm_client.py` routes chat completions across OpenAI-compatible providers in priority order (`Groq -> Google Gemini -> OpenRouter -> OpenAI -> HuggingFace Router`) with automatic fallback and a 60s timeout.
+  * **Primary Model:** Google Gemini (`gemini-3.8-flash` default via `GEMINI_MODEL`, with automatic fallback across `gemini-3.6-flash`, `gemini-3.5-flash`, and `gemini-2.5-flash-lite` on `404`/`429`/`503` or empty responses, and a 4096-token floor for thinking headroom).
+  * **Embeddings Model:** Google Gemini `gemini-embedding-001` (3072-dimensional vectors via `embed_texts_gemini`), wrapped in `_HybridEmbeddings` with automatic fallback to `sentence-transformers/all-MiniLM-L6-v2` when Gemini is unconfigured.
+* **LLM Observability & Tracing (LangSmith):** Optionally configured via `LANGCHAIN_TRACING_V2=true` and `LANGCHAIN_API_KEY` for tracing LangChain operations.
 
 ### Backend Directory Structure & File Map:
-* `/backend/main.py` — Entry point. Starts Uvicorn, instantiates CORS policies, WebSocket manager, and mounts API routers.
+* `/backend/main.py` — Entry point. Configures `AccessControlMiddleware` (deny-by-default auth, role gates, security headers), strict `CORSMiddleware`, targeted WebSocket `ConnectionManager` (with Origin + JWT validation), rate-limited `/analyze` and `/api/chat`, and mounts API routers.
 * `/backend/routers/` — Endpoint controllers:
-  * `auth.py`: User account operations (login, registration, password resets).
-  * `jobs.py`: HR recruitment posts (creating job descriptions, fetching job telemetry).
-  * `applications.py`: Job submissions, resume uploads, candidate status updates, and evaluation routes.
-  * `settings.py`: Setting updates (profile name, alerts, security passwords, deactivation, and SMTP configurations).
+  * `auth.py`: User account operations (login, invite-gated HR registration, `/api/me`, origin-validated password resets).
+  * `jobs.py`: Job listings (`GET /api/jobs` without internal `hr_id`), HR-owned job CRUD/detail (`GET /api/hr/jobs/{job_id}`), stats, analytics, and `/api/public-stats`.
+  * `applications.py`: Resume uploads (`%PDF-` magic-byte & 5 MB checks), application detail & status updates, HTML-escaped decision emails, bulk email release, and ownership-verified resume streaming (`GET /api/applications/{app_id}/resume`).
+  * `settings.py`: Profile, notifications, password changes, account deactivation (all bound to verified `current_user["user_id"]`), and SSRF-validated HR SMTP settings.
 * `/backend/services/` — Business logic service layers:
-  * `auth.py`: JWT token generation, encoding, and user validation filters.
-  * `database.py`: PostgreSQL interaction queries and automated database table migrations.
-  * `email_service.py`: Automated mail dispatch, HTML styling templates, and BCC redirection.
-  * `matcher.py`: Core resume-to-JD evaluation via Qwen LLM.
-  * `chatbot.py`: In-memory Qdrant RAG engine to query general and technical knowledge bases.
-  * `parser.py` & `privacy.py`: IBM Docling PDF-to-Markdown parser and Presidio-based PII redact templates.
-  * `storage.py`: Handles connections and file uploads to Supabase Cloud Storage.
-* `/backend/temp/` — Local temporary storage. Resume PDFs are briefly written here before cloud storage uploads and text parsing, then deleted immediately.
+  * `auth.py`: Bcrypt hashing, HS256-allowlisted JWT creation/verification (rejecting `password_reset` tokens for API auth, verifying live DB user & authoritative role), `require_role`, and centralized object-level authorization helpers (`authorize_job_owner`, `authorize_application_access`).
+  * `security.py`: Fernet AES-256 encryption/decryption (fail-closed in production), `validate_pdf_upload`, `validate_smtp_host` (SSRF protection), and `SlidingWindowRateLimiter`.
+  * `llm_client.py`: Unified multi-provider OpenAI-compatible LLM & Gemini embeddings client.
+  * `database.py`: Parameterized PostgreSQL queries (no hardcoded credential fallback) and automated table migrations.
+  * `email_service.py`: Automated mail dispatch with `html.escape`-protected HTML templates and production-safe reset-link logging.
+  * `matcher.py`: Resume-to-JD evaluation using `<job_description>` / `<resume>` prompt-injection delimiters, score clamping (`0–100`), and decision enum validation.
+  * `chatbot.py`: In-memory Qdrant RAG engine querying `chatbot_knowledge.txt` and `technical_documentation.txt`.
+  * `parser.py` & `privacy.py`: IBM Docling PDF-to-Markdown parser (`pypdf` fallback) and custom regex/anchor PII anonymizer.
+  * `storage.py`: Supabase S3-compatible upload, authenticated byte streaming (`download_resume_bytes`), and delete operations.
+* `/backend/temp/` — Local temporary storage. Uploaded PDFs use UUID-prefixed sanitized filenames and are deleted immediately after parsing.
 
 ---
 
 ## 3. Step-by-Step System Data Flows
 
-### A. Authentication & Session Flow
-1. **Registration:** User submits details. Backend hashes the password using `bcrypt` and saves the user record to PostgreSQL.
-2. **Login:** Backend verifies the password. On success, it issues a signed JSON Web Token (JWT) with user details, role (`hr` or `candidate`), and a 24-hour expiration.
-3. **API Requests:** The frontend stores the token and attaches it to the HTTP headers as `Authorization: Bearer <JWT_TOKEN>`. The backend validates this token on every protected route.
+### A. Authentication, Authorization & Session Flow
+1. **Registration:** Candidate signup is open; HR signup (`role="hr"`) requires a valid `HR_INVITE_CODE` validated via constant-time `secrets.compare_digest` (fails closed with `403` when unset). Passwords are hashed with `bcrypt`.
+2. **Login:** Backend verifies credentials (rate-limited to 10/min per IP) and issues a signed HS256 JWT (24-hour expiry).
+3. **Deny-by-Default Middleware:** `AccessControlMiddleware` blocks unauthenticated requests to every route outside the explicit public allowlist, rejects `password_reset` tokens used as Bearer tokens, confirms the user still exists in PostgreSQL, trusts the DB `role` over the token claim, and enforces HR/candidate route gates plus HTTP security headers.
+4. **Object-Level Authorization (OLA):** Every resource-ID endpoint verifies ownership via `authorize_job_owner` or `authorize_application_access`. Resumes are streamed only via `GET /api/applications/{app_id}/resume` (no public `/uploads` mount).
+5. **Frontend Guards:** `AuthContext` stores tokens in `sessionStorage`, clears sessions automatically on `401`, and `ProtectedRoute` / `DashboardRouter` deny by default for unknown or unauthorized roles.
 
 ### B. Resume Upload & AI Screening Pipeline
 Whenever a candidate submits an application, the backend executes the following multi-stage pipeline:
 
 1. **Validation & Local Write:**
    - The candidate uploads their PDF resume via the frontend form.
-   - The FastAPI backend validates that the file is a `.pdf` format and is smaller than the maximum allowed size (5 MB).
-   - The file is saved locally to a temporary folder (`/backend/temp/`) under a unique name prefixing candidate and job IDs to prevent file collisions: `user{user_id}_job{job_id}_{filename}.pdf`.
+   - `security.validate_pdf_upload` verifies `.pdf` extension, maximum size (5 MB), and `%PDF-` magic bytes.
+   - The file is saved temporarily to `/backend/temp/` under a sanitized, collision-resistant filename: `user{user_id}_job{job_id}_{uuid}_{basename}.pdf`.
 2. **Cloud Storage Upload:**
-   - The backend calls the `storage.upload_resume` service, which uploads the local PDF file directly into your **Supabase Cloud Storage bucket**.
-   - An application record is inserted into the `applications` PostgreSQL table, saving the public cloud URL link under the `resume_path` column so recruiters can click and download/view the resume directly.
+   - `storage.upload_resume` uploads the PDF to **Supabase S3-compatible Storage**.
+   - The application row stores the storage reference internally, while API responses expose only `has_resume` (stripping raw `resume_path`) and stream bytes through authenticated `GET /api/applications/{app_id}/resume`.
 3. **Parsing & Text Cleanup (IBM Docling with pypdf Fallback):**
-   - The backend triggers `parser.parse_resume` to read the local temp PDF.
-   - **IBM Docling** uses its neural layout analysis and OCR models to parse the document into Markdown (preserving multi-column text flow, tables, and lists).
-   - If Docling fails or encounters errors, the parser automatically falls back to `pypdf` to extract flat text, maintaining 100% service uptime.
+   - `parser.parse_resume` reads the local temp PDF using **IBM Docling** (Markdown output with tables/layout preservation), falling back to `pypdf` if Docling fails.
    - **Local Cleanup:** The local temp PDF is deleted from `/backend/temp/` immediately after parsing.
 4. **Anonymization / Privacy Masking (Custom Regex & Anchor-Based Redactor):**
-   - The raw parsed text is passed through `privacy.anonymize_text`.
-   - The redactor fetches the candidate's actual registration name and email from PostgreSQL, creating target anchors to replace all instances of their name/email with `[NAME]` and `[EMAIL]`.
-   - General regex patterns are applied to scrub generic emails, phone numbers, and social media profile URLs (LinkedIn, GitHub), protecting applicant privacy.
-5. **AI Matching & Scoring (Qwen LLM):**
-   - The anonymized resume text (up to 16,000 characters) and the job description (up to 5,000 characters) are compiled into a prompt and evaluated directly by `Qwen/Qwen2.5-7B-Instruct` via the Hugging Face API.
-   - Qwen scores the candidate based on a rubric: Skills (up to 40 pts), Experience (up to 30 pts; automatically 30 pts for entry-level roles), Projects (up to 20 pts), and Education (up to 10 pts), and generates a detailed JSON scorecard with score, decision, and justifications.
-   - The application record is updated in PostgreSQL, sanitizing the extracted name to ensure UI elements display the real registered name rather than the `[NAME]` placeholder.
-6. **Real-time Broadcast updates (WebSockets):**
-   - The backend broadcasts a `new_application` event to connected clients.
-   - Recruiters see the new candidate instantly appear on their dashboard, ranked by their AI match score.
-   - A secondary WebSocket broadcast updates the landing-page statistics.
+   - `privacy.anonymize_text` fetches the candidate's registered name and email as target anchors and scrubs names, emails, phone numbers, and social URLs (LinkedIn, GitHub).
+5. **AI Matching & Scoring (Gemini via `llm_client.py`):**
+   - Anonymized resume text (up to 16,000 chars) and JD (up to 5,000 chars) are wrapped in `<resume>` and `<job_description>` untrusted-data delimiters and sent to `call_llm` (primary: `gemini-3.8-flash` with automatic Flash fallback on `404`/`429`/`503`).
+   - Output JSON is parsed, `score` is clamped to `[0, 100]`, and `decision` is validated against `{"Select", "Hold", "Reject", "Error"}`.
+   - Extracted names matching redacted placeholders are sanitized before updating PostgreSQL.
+6. **Targeted Real-Time Updates (WebSockets):**
+   - `/ws` validates handshake `Origin` headers (closing untrusted origins with `4003`) and optional `?token=` JWTs (closing invalid tokens with `4001`).
+   - `new_application` events go strictly to the owning HR (`send_to_user`); `status_update` events go strictly to the owning candidate and HR (`send_to_users`); anonymous clients receive only aggregate `stats_update` events (`broadcast_public`).
 
 ### D. Architectural Process & System Flows (Mermaid Diagrams)
 
@@ -108,27 +107,27 @@ graph TD
     end
     C -->|Output: Anonymized Markdown| D[LLM Scorer Prompt]
     E[Job Description] --> D
-    D -->|Stage 3: LLM Scoring| F(Qwen/Qwen2.5-7B-Instruct)
+    D -->|Stage 3: LLM Scoring| F(Google Gemini / Fallback LLMs)
     F -->|Output: Raw JSON Scorecard| G[Post-Processing Sanitizer]
-    G -->|Remove '[NAME]' Placeholders| H[(PostgreSQL Database)]
+    G -->|Clamp 0-100 & Validate Decision| H[(PostgreSQL Database)]
 ```
 
 #### 2. Chatbot RAG Flow (Knowledge Retrieval)
 ```mermaid
 graph TD
     subgraph Knowledge Base Preparation (At Server Startup)
-        A[chatbot_knowledge.txt] -->|Stage 1: Splitter| B[RecursiveCharacterTextSplitter]
+        A[chatbot_knowledge.txt & technical_documentation.txt] -->|Stage 1: Splitter| B[RecursiveCharacterTextSplitter]
         B -->|Criteria: Chunk Size 500, Overlap 50| C[Text Chunks]
-        C -->|Stage 2: Embed| D(sentence-transformers/all-MiniLM-L6-v2)
-        D -->|Output: 384-dim Vectors| E[(Qdrant Vector DB in-memory)]
+        C -->|Stage 2: Embed| D(gemini-embedding-001 / MiniLM Fallback)
+        D -->|Output: 3072-dim Vectors| E[(Qdrant Vector DB in-memory)]
     end
     
     subgraph Query & Response Generation (At Runtime)
-        F[Candidate Query: 'How do I apply?'] -->|Embed Query| G(sentence-transformers/all-MiniLM-L6-v2)
+        F[Candidate Query: 'How do I apply?'] -->|Embed Query| G(gemini-embedding-001 / MiniLM Fallback)
         G -->|Query Vector| H[Similarity Search]
         E -->|Retrieve Top 4 Chunks| H
         H -->|Inject Context| I[LLM Context Prompt]
-        I -->|Stage 3: Generate Response| J(Qwen/Qwen2.5-7B-Instruct)
+        I -->|Stage 3: Generate Response| J(Google Gemini / Fallback LLMs)
         J -->|Output: Text Reply| K[Candidate Chat Screen]
     end
 ```
@@ -138,16 +137,16 @@ graph TD
 graph TD
     subgraph Client Layer (React SPA)
         A[Candidate Dashboard]
-        B[HR recruiter Dashboard]
+        B[HR Recruiter Dashboard]
         C[Chatbot Interface]
     end
 
     subgraph API Gateway (FastAPI)
-        D[JWT Authentication Middleware]
+        D[AccessControlMiddleware & Security Headers]
         E[Application Router]
         F[Jobs Router]
-        G[Chatbot Router]
-        H[WebSocket Manager]
+        G[Chatbot Endpoint]
+        H[Targeted WebSocket Manager]
     end
 
     subgraph Processing Services
@@ -189,7 +188,7 @@ graph TD
    * The backend checks if the HR has configured custom SMTP settings (Host, Port, Email, App Password) in the **Settings** dashboard.
    * If custom SMTP is found, it decrypts the stored password using **AES-256 encryption (Fernet)**. If not, it falls back to the global SMTP credentials in the `.env` file.
    * The backend sends the email. 
-   * *(Demo mode fallback: If `DEMO_RECIPIENT_EMAIL` is set in `.env`, the email goes to the candidate but is automatically BCC'd to `nayanrathava62@gmail.com` for verification).*
+   * *(Optional demo copy: If `DEMO_RECIPIENT_EMAIL` is set in `.env`, outbound emails are also copied to that configured address — unset in production.)*
 
 
 ---
@@ -200,10 +199,10 @@ graph TD
 **A:** FastAPI is designed for asynchronous operations (async/await), which is essential when handling API requests that fetch data from external LLM endpoints or perform PDF parsing. Flask is synchronous by default, and Django is often too heavy for a service-oriented AI API. FastAPI also handles automatic request validation (via Pydantic) and exports interactive API docs out-of-the-box.
 
 ### Q: How did you implement user security and data privacy?
-**A:** User passwords are encrypted using `Bcrypt` before saving to the database. More importantly, candidate privacy is protected using a high-precision custom PII anonymizer that uses regex rules and exact candidate metadata matching to scrub candidate names, email addresses, phone numbers, and social URLs (LinkedIn, GitHub) from resumes before they are sent to the external Hugging Face LLM API. Additionally, SMTP passwords configured by HRs are encrypted using `AES-256-CBC` via Fernet before database storage.
+**A:** We enforce defense-in-depth across every layer: deny-by-default `AccessControlMiddleware` (validating HS256 JWTs against live PostgreSQL user records and authoritative DB roles), centralized object-level authorization (`authorize_job_owner`, `authorize_application_access`), `HR_INVITE_CODE`-gated HR registration, bcrypt password hashing, Fernet AES-256 encrypted SMTP credentials, SMTP SSRF host/port validation, PDF magic-byte/size checks, HTML escaping in outbound emails, CORS/WebSocket origin restrictions, sliding-window rate limiting, and fail-closed production secret checks. Before resumes reach external LLM APIs, `privacy.py` redacts candidate names, emails, phone numbers, and social URLs.
 
 ### Q: What is RAG, and where did you use it in the project?
-**A:** RAG stands for Retrieval-Augmented Generation. We used it to power our AI support chatbot. Instead of asking the LLM to answer general questions, we split our platform's knowledge base (`chatbot_knowledge.txt` and `technical_documentation.txt`) into 500-character chunks with 50-character overlap, embed them using `sentence-transformers/all-MiniLM-L6-v2` into an in-memory Qdrant database, and retrieve the top 4 most relevant chunks when a user queries the chatbot to ground the LLM's response.
+**A:** RAG stands for Retrieval-Augmented Generation. We used it to power our AI support chatbot. We split our platform's knowledge base (`chatbot_knowledge.txt` and `technical_documentation.txt`) into 500-character chunks with 50-character overlap, embed them using Gemini `gemini-embedding-001` (with `all-MiniLM-L6-v2` fallback) into an in-memory Qdrant database, and retrieve the top 4 most relevant chunks to ground the LLM's response.
 
 ### Q: How do you handle database scale and cascading data?
 **A:** We use PostgreSQL foreign keys with `ON DELETE CASCADE`. This ensures database cleanups are clean: if an HR recruiter deactivates their account, PostgreSQL automatically deletes all jobs posted by that HR, and subsequently deletes all candidate applications and scores associated with those jobs in a single transaction. This prevents orphaned rows and keeps the database consistent.

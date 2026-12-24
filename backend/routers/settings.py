@@ -35,20 +35,15 @@ class SmtpSettingsRequest(BaseModel):
     @field_validator("smtp_host")
     @classmethod
     def validate_smtp_host(cls, v: str) -> str:
-        """Strip and validate the SMTP host length."""
-        v = v.strip()
-        if not v:
-            raise ValueError("SMTP host is required.")
-        if len(v) > 253:
-            raise ValueError("SMTP host is too long (max 253 characters).")
-        return v
+        """Validate SMTP host against SSRF / internal network targets."""
+        return security.validate_smtp_host(v)
 
     @field_validator("smtp_port")
     @classmethod
     def validate_smtp_port(cls, v: int) -> int:
-        """Ensure the port number is within valid TCP range."""
-        if not (1 <= v <= 65535):
-            raise ValueError("SMTP port must be between 1 and 65535.")
+        """Restrict SMTP port to standard mail submission ports."""
+        if v not in security.ALLOWED_SMTP_PORTS:
+            raise ValueError("SMTP port must be one of: 25, 465, 587, 2525.")
         return v
 
     @field_validator("smtp_password")
@@ -197,7 +192,7 @@ async def change_password(
     current_user: dict = Depends(auth.get_current_user)
 ):
     """Verify current password and update it to the new one."""
-    user = database.get_user_by_email(current_user["email"])
+    user = database.get_user_auth_by_id(current_user["user_id"])
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
@@ -205,7 +200,7 @@ async def change_password(
         raise HTTPException(status_code=400, detail="Incorrect current password.")
 
     new_hash = auth.hash_password(req.new_password)
-    database.update_user_password(current_user["email"], new_hash)
+    database.update_user_password(user["email"], new_hash)
     return {"message": "Password changed successfully."}
 
 
@@ -215,7 +210,7 @@ async def deactivate_account(
     current_user: dict = Depends(auth.get_current_user)
 ):
     """Verify password and delete the user account."""
-    user = database.get_user_by_email(current_user["email"])
+    user = database.get_user_auth_by_id(current_user["user_id"])
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 

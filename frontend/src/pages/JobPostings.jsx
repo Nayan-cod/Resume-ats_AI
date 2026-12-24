@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Sidebar from '../components/layout/Sidebar';
 import { Briefcase, FileText, AlertCircle } from 'lucide-react';
-import { API_URL } from '../lib/config';
 import { useAuth } from '../context/AuthContext';
 
 /**
@@ -15,27 +14,21 @@ export default function JobPostings() {
     const [jobs, setJobs] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const { authFetch } = useAuth();
 
     useEffect(() => {
         fetchJobs();
     }, []);
 
-    const { token, user } = useAuth();
-
     /**
-     * Fetch all public job postings from the API and update local state.
+     * Fetch HR-owned job postings from the API and update local state.
      * Handles network errors and non-OK responses with a user-friendly message.
      */
     const fetchJobs = async () => {
         setLoading(true);
         setError('');
         try {
-            const url = user?.role === 'hr' ? `${API_URL}/api/hr/jobs` : `${API_URL}/api/jobs`;
-            const headers = {};
-            if (token) {
-                headers['Authorization'] = `Bearer ${token}`;
-            }
-            const response = await fetch(url, { headers });
+            const response = await authFetch('/api/hr/jobs');
             if (!response.ok) {
                 throw new Error(`Server error: ${response.status} ${response.statusText}`);
             }

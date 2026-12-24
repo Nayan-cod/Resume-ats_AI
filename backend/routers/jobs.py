@@ -36,23 +36,27 @@ class CreateJobRequest(BaseModel):
         return v
 
 
-def _serialize_job(job: dict) -> dict:
-    """Convert datetime fields to strings for JSON serialisation."""
-    if job.get("created_at"):
-        job["created_at"] = str(job["created_at"])
-    return job
+def _serialize_job(job: dict, *, include_owner: bool = True) -> dict:
+    """Convert datetime fields to strings and optionally omit internal owner IDs."""
+    serialized = dict(job)
+    if serialized.get("created_at"):
+        serialized["created_at"] = str(serialized["created_at"])
+    if not include_owner:
+        serialized.pop("hr_id", None)
+    return serialized
 
 
 @router.get("/jobs")
-async def get_all_jobs():
+async def get_all_jobs(current_user: dict = Depends(auth.get_current_user)):
     """
-    Return all public job postings, sorted by newest first.
+    Return all job postings for authenticated users, sorted by newest first.
 
-    @returns: List of job dicts with title, description, hr_name, and application_count.
+    @param current_user: Injected authenticated user from auth dependency.
+    @returns: List of job dicts without internal owner user IDs.
     @raises HTTPException 500: If the database query fails.
     """
     try:
-        return [_serialize_job(j) for j in database.get_all_jobs()]
+        return [_serialize_job(j, include_owner=False) for j in database.get_all_jobs()]
     except Exception as exc:
         print(f"[JOBS ERROR] Failed to fetch all jobs: {exc}")
         raise HTTPException(status_code=500, detail="Failed to load job postings. Please try again.")
@@ -94,6 +98,19 @@ async def get_hr_jobs(current_user: dict = Depends(auth.require_role("hr"))):
     except Exception as exc:
         print(f"[JOBS ERROR] Failed to fetch HR jobs for user {current_user['user_id']}: {exc}")
         raise HTTPException(status_code=500, detail="Failed to load your job postings.")
+
+
+@router.get("/hr/jobs/{job_id}")
+async def get_hr_job_detail(
+    job_id: int,
+    current_user: dict = Depends(auth.require_role("hr")),
+):
+    """
+    Return a single job posting owned by the currently authenticated HR user.
+    Enforces object-level ownership via authorize_job_owner.
+    """
+    job = auth.authorize_job_owner(job_id, current_user)
+    return _serialize_job(job)
 
 
 @router.get("/hr/stats")

@@ -23,20 +23,13 @@ graph TD
         BE -->|User & Application DB| DB[(SQLite / PostgreSQL)]
         BE -->|Parse PDF| Docling[Docling Parser]
         BE -->|Detect & Redact PII| CustomAnonymizer[Custom PII Anonymizer]
-        BE -->|Generate Embeddings| SentenceTrans[all-MiniLM-L6-v2 Embeddings]
+        BE -->|Generate Embeddings| Embeddings[Gemini / MiniLM Embeddings]
         BE -->|Semantic Similarity Vector DB| Qdrant[(Qdrant In-Memory Vector Store)]
-        BE -->|Reasoning, Scoring & QA| LLM[HuggingFace: Qwen / Llama]
+        BE -->|Reasoning, Scoring & QA| LLM[Google Gemini / Fallback LLMs]
     end
-
-<<<<<<< HEAD
     %% Automatic Workflows
-
     BE -.->|Notification Emails| SMTP[Gmail SMTP Service]
 ```
-
-=======
-  
->>>>>>> cd327db21cf7335fb7002830559e42779ebec0f1
 ---
 
 ## ✨ Feature Highlights
@@ -86,7 +79,7 @@ graph TD
 ### Prerequisites
 *   Python 3.10 or higher installed.
 *   Node.js (v18+) and npm installed.
-*   A Hugging Face Account and API Token (for LLM inference).
+*   A Google Gemini API Key (or an alternative supported provider key such as Groq, OpenAI, OpenRouter, or Hugging Face).
 
 ### Quick Setup
 
@@ -109,7 +102,7 @@ You can run the entire workspace using the provided [`Makefile`](file:///c:/Coll
         ```bash
         cp backend/.env.example backend/.env
         ```
-    *   Populate your `HUGGINGFACEHUB_API_TOKEN` and make any adjustments to database or authentication secrets. Refer to the **Environment Configuration** section below.
+    *   Populate your `GEMINI_API_KEY` (or another supported LLM provider key) and make any adjustments to database or authentication secrets. Refer to the **Environment Configuration** section below.
 
 4.  **Run Development Servers**:
     *   In terminal 1, launch the FastAPI backend:
@@ -162,7 +155,7 @@ If you are on Windows or do not have `make` installed, follow these manual steps
      ```bash
      cp .env.example .env
      ```
-   * Open the `.env` file and fill in your credentials (such as `HUGGINGFACEHUB_API_TOKEN`, `DATABASE_URL`, `SMTP_EMAIL`, `SMTP_PASSWORD`, and `DEMO_RECIPIENT_EMAIL`).
+   * Open the `.env` file and fill in your credentials (such as `GEMINI_API_KEY`, `DATABASE_URL`, `SMTP_EMAIL`, `SMTP_PASSWORD`, and `DEMO_RECIPIENT_EMAIL`).
 6. Start the FastAPI backend server:
    ```bash
    python main.py
@@ -184,7 +177,18 @@ If you are on Windows or do not have `make` installed, follow these manual steps
 
 #### 3. Access the Applications
 * **Frontend Web App**: Open your browser and navigate to `http://localhost:5173` to log in as an HR or Candidate.
-* **FastAPI Docs (Swagger UI)**: Navigate to `http://localhost:8001/docs` to view and test backend routes.
+* **FastAPI Docs (Swagger UI)**: Navigate to `http://localhost:8001/docs` (requires an authenticated `hr` Bearer token — deny-by-default).
+
+---
+
+## 🔒 Security Highlights
+
+* **Deny-by-Default Access Control**: `AccessControlMiddleware` requires a valid Bearer JWT on every endpoint outside the explicit public allowlist, with role gates on HR/admin routes (`/api/hr/*`, `/api/candidates`, `/docs`, `/openapi.json`) and candidate routes (`/api/my-applications`).
+* **Object-Level Authorization (OLA)**: Job and application endpoints enforce ownership checks via `authorize_job_owner` and `authorize_application_access`; raw storage paths and internal `hr_id` fields are stripped from API responses.
+* **Private Resume Streaming**: The unauthenticated `/uploads` static mount is removed; resumes are streamed exclusively via ownership-verified `GET /api/applications/{app_id}/resume`.
+* **HR Invite Code Gate**: Registering with `role="hr"` requires a matching `HR_INVITE_CODE` (fails closed with `403` if unset).
+* **Upload, SSRF & Abuse Protection**: PDF uploads verify `.pdf` extension, 5 MB limit, and `%PDF-` magic bytes; custom SMTP settings block private/loopback/metadata IPs and non-mail ports; sliding-window rate limits protect auth, `/analyze`, and `/api/chat`.
+* **Secret Hygiene & Production Fail-Closed**: `JWT_SECRET`, `SMTP_ENCRYPTION_KEY`, and `DATABASE_URL` have no hardcoded credential defaults and fail closed in production. Vite loads only `VITE_*` public variables.
 
 ---
 
@@ -194,14 +198,17 @@ Here are the key environment configurations required in [`backend/.env`](file://
 
 | Variable | Description | Default / Example |
 | :--- | :--- | :--- |
-| `HUGGINGFACEHUB_API_TOKEN` | Required token to authenticate with Hugging Face Hub | `hf_...` |
-| `MATCHER_REPO_ID` | LLM used for candidate evaluation and scoring | `Qwen/Qwen2.5-7B-Instruct` |
-| `CHATBOT_REPO_ID` | LLM used for chatbot support RAG agent | `meta-llama/Llama-3.1-8B-Instruct` |
-| `EMBEDDINGS_MODEL` | Embedding model for vector semantic searches | `sentence-transformers/all-MiniLM-L6-v2` |
-| `DATABASE_URL` | SQLAlchemy Connection URI (PostgreSQL or SQLite) | `sqlite:///./resumes.db` |
-| `JWT_SECRET` | Secret key to encrypt and verify JWT tokens | *Use a secure random string* |
+| `GEMINI_API_KEY` | Google Gemini API key for matcher, chatbot, and embeddings | `AIza...` |
+| `GEMINI_MODEL` | Primary Gemini model (with automatic Flash fallback on 503/429) | `gemini-3.8-flash` |
+| `HUGGINGFACEHUB_API_TOKEN` | Optional Hugging Face fallback token for LLM/embeddings | `hf_...` |
+| `EMBEDDINGS_MODEL` | Fallback Hugging Face embedding model | `sentence-transformers/all-MiniLM-L6-v2` |
+| `DATABASE_URL` | PostgreSQL connection URI (required; fails closed if unset) | `postgresql://user:pass@host:5432/ats_db` |
+| `JWT_SECRET` | Strong random secret for signing JWT tokens (HS256) | *Required in production* |
+| `HR_INVITE_CODE` | Required invite code for registering new `hr` accounts | *Fails closed if unset* |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173` |
+| `CORS_ORIGIN_REGEX` | Optional regex for preview origins (disabled by default) | *Unset by default* |
 | `SMTP_EMAIL` | Credentials for automated HR email notifications | `your-email@gmail.com` |
-| `SMTP_ENCRYPTION_KEY` | Fernet key for encrypting SMTP credentials in DB | *Generate using Fernet* |
+| `SMTP_ENCRYPTION_KEY` | Fernet key for encrypting SMTP credentials in DB | *Required in production* |
 
 > [!IMPORTANT]
 > **Outbound SMTP Port Blocks on Render Free Tier**:

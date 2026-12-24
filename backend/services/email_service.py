@@ -5,6 +5,7 @@ Supports per-HR custom SMTP settings (stored in DB) with a fallback to the globa
 [ACTION NEEDED]: Add rate limiting at the reverse-proxy or application level to prevent
 email flooding. Consider a per-HR daily send quota.
 """
+import html
 import os
 import smtplib
 from email.mime.text import MIMEText
@@ -12,6 +13,8 @@ from email.mime.multipart import MIMEMultipart
 from dotenv import load_dotenv
 
 load_dotenv()
+
+_IS_PRODUCTION = os.getenv("RENDER") == "true" or os.getenv("ENV") == "production"
 
 SMTP_EMAIL = os.getenv("SMTP_EMAIL", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
@@ -99,6 +102,8 @@ def send_approval_email(to_email: str, candidate_name: str, job_title: str, smtp
     @param smtp_config: Optional HR-specific SMTP config dict.
     @returns: True if the email was sent successfully, False otherwise.
     """
+    safe_name = html.escape(str(candidate_name or "Candidate"), quote=True)
+    safe_job = html.escape(str(job_title or "the position"), quote=True)
     subject = f"Congratulations! You've been selected for {job_title}"
     html_body = f"""
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
@@ -106,17 +111,17 @@ def send_approval_email(to_email: str, candidate_name: str, job_title: str, smtp
             <h1 style="color: white; margin: 0; font-size: 24px;">🎉 Congratulations!</h1>
         </div>
         <div style="background: #ffffff; padding: 30px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
-            <p style="font-size: 16px; color: #374151;">Hi <strong>{candidate_name}</strong>,</p>
+            <p style="font-size: 16px; color: #374151;">Hi <strong>{safe_name}</strong>,</p>
             <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
                 We are thrilled to inform you that your application for the position of
-                <strong style="color: #4f46e5;">{job_title}</strong> has been <strong style="color: #059669;">approved</strong>!
+                <strong style="color: #4f46e5;">{safe_job}</strong> has been <strong style="color: #059669;">approved</strong>!
             </p>
             <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
                 Our HR team will reach out to you shortly with the next steps regarding the interview process.
             </p>
             <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 15px; border-radius: 8px; margin: 20px 0;">
                 <p style="margin: 0; color: #166534; font-weight: 600;">✅ Status: Selected</p>
-                <p style="margin: 5px 0 0; color: #166534;">Position: {job_title}</p>
+                <p style="margin: 5px 0 0; color: #166534;">Position: {safe_job}</p>
             </div>
             <p style="font-size: 14px; color: #9ca3af; margin-top: 20px;">
                 Best regards,<br>
@@ -138,6 +143,8 @@ def send_rejection_email(to_email: str, candidate_name: str, job_title: str, smt
     @param smtp_config: Optional HR-specific SMTP config dict.
     @returns: True if the email was sent successfully, False otherwise.
     """
+    safe_name = html.escape(str(candidate_name or "Candidate"), quote=True)
+    safe_job = html.escape(str(job_title or "the position"), quote=True)
     subject = f"Application Update for {job_title}"
     html_body = f"""
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
@@ -145,9 +152,9 @@ def send_rejection_email(to_email: str, candidate_name: str, job_title: str, smt
             <h1 style="color: white; margin: 0; font-size: 24px;">Application Update</h1>
         </div>
         <div style="background: #ffffff; padding: 30px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
-            <p style="font-size: 16px; color: #374151;">Hi <strong>{candidate_name}</strong>,</p>
+            <p style="font-size: 16px; color: #374151;">Hi <strong>{safe_name}</strong>,</p>
             <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
-                Thank you for your interest in the <strong style="color: #4f46e5;">{job_title}</strong> position
+                Thank you for your interest in the <strong style="color: #4f46e5;">{safe_job}</strong> position
                 and for taking the time to apply.
             </p>
             <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
@@ -156,7 +163,7 @@ def send_rejection_email(to_email: str, candidate_name: str, job_title: str, smt
             </p>
             <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 15px; border-radius: 8px; margin: 20px 0;">
                 <p style="margin: 0; color: #991b1b; font-weight: 600;">Status: Not Selected</p>
-                <p style="margin: 5px 0 0; color: #991b1b;">Position: {job_title}</p>
+                <p style="margin: 5px 0 0; color: #991b1b;">Position: {safe_job}</p>
             </div>
             <p style="font-size: 15px; color: #4b5563; line-height: 1.6;">
                 We encourage you to apply for future openings that match your skills and experience.
@@ -179,6 +186,7 @@ def send_password_reset_email(to_email: str, reset_link: str) -> bool:
     If the email cannot be sent due to unconfigured SMTP or other errors,
     log/print the link to the console for testing.
     """
+    safe_link = html.escape(str(reset_link), quote=True)
     subject = "Reset Your Password - ResumeAI ATS"
     html_body = f"""
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
@@ -191,7 +199,7 @@ def send_password_reset_email(to_email: str, reset_link: str) -> bool:
                 You are receiving this email because a password reset request was made for your account on <strong>ResumeAI ATS</strong>.
             </p>
             <div style="text-align: center; margin: 30px 0;">
-                <a href="{reset_link}" style="background-color: #2563eb; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px; display: inline-block; box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);">
+                <a href="{safe_link}" style="background-color: #2563eb; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px; display: inline-block; box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);">
                     Reset Password
                 </a>
             </div>
@@ -201,13 +209,13 @@ def send_password_reset_email(to_email: str, reset_link: str) -> bool:
             <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
             <p style="font-size: 13px; color: #9ca3af; line-height: 1.4; word-break: break-all;">
                 If the button above doesn't work, copy and paste this URL into your browser:<br />
-                <a href="{reset_link}" style="color: #2563eb;">{reset_link}</a>
+                <a href="{safe_link}" style="color: #2563eb;">{safe_link}</a>
             </p>
         </div>
     </div>
     """
     sent = send_email(to_email, subject, html_body)
-    if not sent:
+    if not sent and not _IS_PRODUCTION:
         print("\n" + "="*80)
         print(f"PASSWORD RESET LINK FOR {to_email}: {reset_link}")
         print("="*80 + "\n")

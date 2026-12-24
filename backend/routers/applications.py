@@ -2,12 +2,15 @@
 Application routes: apply, status update, HR views, candidate views.
 The ws_manager dependency is injected by main.py at startup via app.state.
 """
+import html
 import os
 import shutil
 import json
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Request
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, field_validator
 
 from services import database, auth, parser, privacy, matcher, email_service, security, storage
@@ -44,10 +47,13 @@ class UpdateStatusRequest(BaseModel):
 
 
 def _serialize_app(app: dict) -> dict:
-    """Convert datetime fields to strings for JSON serialisation."""
-    if app.get("created_at"):
-        app["created_at"] = str(app["created_at"])
-    return app
+    """Convert datetime fields to strings and strip raw storage paths."""
+    serialized = dict(app)
+    if serialized.get("created_at"):
+        serialized["created_at"] = str(serialized["created_at"])
+    serialized["has_resume"] = bool((serialized.get("resume_path") or "").strip())
+    serialized.pop("resume_path", None)
+    return serialized
 
 
 def _build_smtp_config(hr_id: int) -> dict | None:
@@ -112,35 +118,33 @@ async def apply_to_job(
     """
     ws_manager = request.app.state.ws_manager
 
-    # Validate file type — only PDFs accepted
-    if not resume_file.filename or not resume_file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are accepted. Please upload a .pdf file.")
-
-    # Read file content to check size before saving to disk
+    # Read and validate PDF extension, size cap, and `%PDF-` magic bytes
     file_content = await resume_file.read()
-    if len(file_content) > _MAX_RESUME_SIZE_BYTES:
-        raise HTTPException(status_code=400, detail="Resume file is too large. Maximum allowed size is 5 MB.")
-    # Reset pointer after reading for subsequent copyfileobj calls
-    await resume_file.seek(0)
+    try:
+        security.validate_pdf_upload(resume_file.filename, file_content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     job = database.get_job_by_id(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
 
     os.makedirs(TEMP_DIR, exist_ok=True)
-    safe_filename = f"user{current_user['user_id']}_job{job_id}_{resume_file.filename}"
-    temp_path = f"{TEMP_DIR}/{safe_filename}"
+    clean_basename = os.path.basename(resume_file.filename)
+    safe_filename = f"user{current_user['user_id']}_job{job_id}_{uuid.uuid4().hex}_{clean_basename}"
+    temp_path = os.path.join(TEMP_DIR, safe_filename)
 
     with open(temp_path, "wb") as buf:
-        shutil.copyfileobj(resume_file.file, buf)
+        buf.write(file_content)
 
     try:
         # Upload resume to Supabase Storage
         supabase_url = storage.upload_resume(temp_path, safe_filename)
     except Exception as exc:
+        print(f"[STORAGE ERROR] Failed to upload resume '{safe_filename}': {exc}")
         if os.path.exists(temp_path):
             os.remove(temp_path)
-        raise HTTPException(status_code=500, detail=f"Failed to upload resume to storage: {exc}")
+        raise HTTPException(status_code=500, detail="Failed to upload resume to storage.")
 
     try:
         application = database.create_application(
@@ -189,11 +193,14 @@ async def apply_to_job(
             candidate_name=cleaned_extracted_name,
             candidate_role=result.get("candidate_role", ""),
         )
-        await ws_manager.broadcast({
-            "type": "new_application",
-            "job_id": job_id,
-            "message": f"New application received for {job['title']}",
-        })
+        await ws_manager.send_to_user(
+            job["hr_id"],
+            {
+                "type": "new_application",
+                "job_id": job_id,
+                "message": f"New application received for {job['title']}",
+            },
+        )
     except Exception as exc:
         print(f"[AI ERROR] Screening failed for application {application['id']}: {exc}")
         # Record the failure state so HR can see the application even if AI failed
@@ -208,7 +215,7 @@ async def apply_to_job(
 
     try:
         stats = database.get_public_stats()
-        await ws_manager.broadcast({"type": "stats_update", "stats": stats})
+        await ws_manager.broadcast_public({"type": "stats_update", "stats": stats})
     except Exception as exc:
         print(f"[WS ERROR] Stats broadcast failed: {exc}")
 
@@ -230,11 +237,7 @@ async def get_job_applications(
     @raises HTTPException 404: If the job does not exist.
     @raises HTTPException 500: If the database query fails.
     """
-    job = database.get_job_by_id(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job["hr_id"] != current_user["user_id"]:
-        raise HTTPException(status_code=403, detail="You don't have permission to view applications for this job.")
+    auth.authorize_job_owner(job_id, current_user)
 
     try:
         return [_serialize_app(a) for a in database.get_applications_by_job(job_id)]
@@ -268,13 +271,7 @@ async def update_application_status(
     if req.status not in ("approved", "rejected"):
         raise HTTPException(status_code=400, detail="Status must be 'approved' or 'rejected'.")
 
-    app_details = database.get_application_by_id(app_id)
-    if not app_details:
-        raise HTTPException(status_code=404, detail="Application not found.")
-
-    job = database.get_job_by_id(app_details["job_id"])
-    if not job or job["hr_id"] != current_user["user_id"]:
-        raise HTTPException(status_code=403, detail="You don't have permission to update this application.")
+    app_details, job = auth.authorize_application_access(app_id, current_user, require_hr_owner=True)
 
     # Load HR's SMTP settings from DB (configured in Settings → Email SMTP)
     smtp_config = _build_smtp_config(current_user["user_id"])
@@ -302,8 +299,8 @@ async def update_application_status(
     else:
         try:
             if req.email_subject and req.email_body:
-                # Use the HR-customised email content from the confirmation modal
-                html_content = req.email_body.replace("\n", "<br>")
+                # Escape HTML in HR-customised email content before inserting into markup
+                html_content = html.escape(req.email_body, quote=True).replace("\n", "<br>")
                 header_gradient = (
                     "linear-gradient(135deg, #667eea 0%, #764ba2 100%)"
                     if req.status == "approved"
@@ -341,18 +338,21 @@ async def update_application_status(
 
     updated = database.update_application_hr_status(app_id, req.status, success)
 
-    await ws_manager.broadcast({
-        "type": "status_update",
-        "app_id": app_id,
-        "status": req.status,
-        "user_id": app_details["user_id"],
-        "job_id": app_details["job_id"],
-        "message": f"Application {req.status} for {job_title}",
-    })
+    await ws_manager.send_to_users(
+        {app_details["user_id"], job["hr_id"]},
+        {
+            "type": "status_update",
+            "app_id": app_id,
+            "status": req.status,
+            "user_id": app_details["user_id"],
+            "job_id": app_details["job_id"],
+            "message": f"Application {req.status} for {job_title}",
+        },
+    )
 
     try:
         stats = database.get_public_stats()
-        await ws_manager.broadcast({"type": "stats_update", "stats": stats})
+        await ws_manager.broadcast_public({"type": "stats_update", "stats": stats})
     except Exception as exc:
         print(f"[WS ERROR] Stats broadcast failed: {exc}")
 
@@ -402,11 +402,7 @@ async def release_emails(
     """
     ws_manager = request.app.state.ws_manager
 
-    job = database.get_job_by_id(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job["hr_id"] != current_user["user_id"]:
-        raise HTTPException(status_code=403, detail="This job does not belong to you.")
+    job = auth.authorize_job_owner(job_id, current_user)
 
     smtp_config = _build_smtp_config(current_user["user_id"])
     global_email = email_service.SMTP_EMAIL
@@ -447,7 +443,7 @@ async def release_emails(
 
     try:
         stats = database.get_public_stats()
-        await ws_manager.broadcast({"type": "stats_update", "stats": stats})
+        await ws_manager.broadcast_public({"type": "stats_update", "stats": stats})
     except Exception as exc:
         print(f"[WS ERROR] Stats broadcast failed: {exc}")
 
@@ -456,6 +452,54 @@ async def release_emails(
         "released_count": len(sent_ids),
         "failed_count": failed_count,
     }
+
+
+@router.get("/applications/{app_id}")
+async def get_application_detail(
+    app_id: int,
+    current_user: dict = Depends(auth.get_current_user),
+):
+    """
+    Return a single application after verifying object-level ownership
+    (either the submitting candidate or the owning HR).
+    """
+    app_details, _job = auth.authorize_application_access(app_id, current_user)
+    return _serialize_app(app_details)
+
+
+@router.get("/applications/{app_id}/resume")
+async def download_application_resume(
+    app_id: int,
+    current_user: dict = Depends(auth.get_current_user),
+):
+    """
+    Download an application's resume after verifying ownership or job-HR permission.
+    Streams PDF bytes via backend authorization rather than exposing public storage URLs.
+    """
+    app_details, _job = auth.authorize_application_access(app_id, current_user)
+
+    resume_path = (app_details.get("resume_path") or "").strip()
+    if not resume_path:
+        raise HTTPException(status_code=404, detail="Resume file is no longer available.")
+
+    filename = os.path.basename(app_details.get("resume_filename") or "resume.pdf")
+
+    if resume_path.startswith("http://") or resume_path.startswith("https://"):
+        pdf_bytes = storage.download_resume_bytes(resume_path)
+        if pdf_bytes is None:
+            raise HTTPException(status_code=404, detail="Resume file not found in storage.")
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        )
+
+    upload_root = os.path.realpath(UPLOAD_DIR)
+    candidate_path = os.path.realpath(os.path.join(upload_root, os.path.basename(resume_path)))
+    if not candidate_path.startswith(upload_root + os.sep) or not os.path.isfile(candidate_path):
+        raise HTTPException(status_code=404, detail="Resume file not found.")
+
+    return FileResponse(candidate_path, media_type="application/pdf", filename=filename)
 
 
 @router.get("/candidates")

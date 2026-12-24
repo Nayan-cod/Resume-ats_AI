@@ -16,11 +16,14 @@ Thank you for your interest in contributing to ResumeAI ATS! We welcome contribu
     git checkout -b feature/add-new-metric
     ```
 3.  **Implement Changes**: Follow coding standards and style guidelines (see below).
-4.  **Local Testing**: Run the applications locally and verify that your changes didn't break any functionality:
+4.  **Local Testing & Security Checks**: Run the applications and frontend build/lint before committing:
     ```bash
     make dev-backend
     make dev-frontend
     ```
+    *   Never commit `.env`, API keys, database URLs, or private certificates.
+    *   Any new backend endpoint is **deny-by-default** unless explicitly allowlisted in `AccessControlMiddleware`, and must enforce role + object-level ownership checks where applicable.
+    *   Only expose non-secret `VITE_*` variables to the frontend build.
 5.  **Commit**: Make clear, atomic commits with meaningful commit messages.
 6.  **Push & PR**: Push your branch to your fork and submit a Pull Request (PR) to the main branch.
 

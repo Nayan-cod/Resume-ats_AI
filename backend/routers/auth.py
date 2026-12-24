@@ -1,16 +1,29 @@
 """
 Authentication routes: register, login, get-me.
 """
+import os
 import re
+import secrets
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, field_validator
 
-from services import database, auth, email_service
+from services import database, auth, email_service, security
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
 # Simple RFC-5322-inspired email regex — lightweight and avoids heavy deps
 _EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+_ALLOWED_ORIGINS = {
+    o.strip().rstrip("/")
+    for o in os.getenv("CORS_ORIGINS", "").split(",")
+    if o.strip()
+} | {
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "https://resume-ats-ai-theta.vercel.app",
+}
+_DEFAULT_FRONTEND_ORIGIN = os.getenv("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")
 
 
 class RegisterRequest(BaseModel):
@@ -18,6 +31,7 @@ class RegisterRequest(BaseModel):
     password: str
     name: str
     role: str  # 'hr' or 'candidate'
+    invite_code: Optional[str] = None
 
     @field_validator("email")
     @classmethod
@@ -64,18 +78,22 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/register")
-async def register(req: RegisterRequest):
+async def register(req: RegisterRequest, request: Request):
     """
-    Register a new user (HR or Candidate).
+    Register a new user (HR registration requires a valid HR_INVITE_CODE).
+    """
+    ip_address = request.client.host if request.client else "unknown"
+    if not security.rate_limiter.allow("register", ip_address, limit=5, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Too many registration attempts. Please try again later.")
 
-    @param req: RegisterRequest with email, password, name, and role.
-    @returns: Dict containing the JWT token and sanitised user object.
-    @raises HTTPException 400: If role is invalid.
-    @raises HTTPException 409: If email is already registered.
-    @raises HTTPException 422: If validation fails (email format, password length, etc.).
-    """
     if req.role not in ("hr", "candidate"):
         raise HTTPException(status_code=400, detail="Role must be 'hr' or 'candidate'.")
+
+    if req.role == "hr":
+        expected_code = os.getenv("HR_INVITE_CODE", "").strip()
+        provided_code = (req.invite_code or "").strip()
+        if not expected_code or not secrets.compare_digest(provided_code, expected_code):
+            raise HTTPException(status_code=403, detail="A valid HR invite code is required to register as HR.")
 
     if database.get_user_by_email(req.email):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -101,7 +119,9 @@ async def login(req: LoginRequest, request: Request):
     @returns: Dict containing the JWT token and sanitised user object (no password hash).
     @raises HTTPException 401: If credentials are invalid.
     """
-    ip_address = request.client.host if request.client else None
+    ip_address = request.client.host if request.client else "unknown"
+    if not security.rate_limiter.allow("login", ip_address, limit=10, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Please wait a minute.")
     user_agent = request.headers.get("user-agent")
 
     user = database.get_user_by_email(req.email)
@@ -179,8 +199,12 @@ class ResetPasswordRequest(BaseModel):
 async def forgot_password(req: ForgotPasswordRequest, request: Request):
     """
     Initiate the password reset flow. Generates a secure token
-    and sends it via email or fallback to stdout logs.
+    and sends it via email or fallback to stdout logs (non-production only).
     """
+    ip_address = request.client.host if request.client else "unknown"
+    if not security.rate_limiter.allow("forgot_password", ip_address, limit=5, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Too many password reset requests. Please try again later.")
+
     email = req.email
     user = database.get_user_by_email(email)
     
@@ -190,8 +214,9 @@ async def forgot_password(req: ForgotPasswordRequest, request: Request):
 
     token = auth.create_reset_token(email)
     
-    # Dynamically determine the origin to build the link
-    origin = request.headers.get("origin") or "http://localhost:5173"
+    # Only accept allowlisted frontend origins to prevent reset-link host poisoning
+    raw_origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    origin = raw_origin if raw_origin in _ALLOWED_ORIGINS else _DEFAULT_FRONTEND_ORIGIN
     reset_link = f"{origin}/reset-password?token={token}"
     
     # Send email

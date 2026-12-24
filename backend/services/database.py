@@ -5,15 +5,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/ats_db").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 def get_conn():
     """
     Open and return a new PostgreSQL database connection.
 
     @returns: A psycopg2 connection with RealDictCursor factory.
-    @raises RuntimeError: If the database is unreachable or credentials are invalid.
+    @raises RuntimeError: If DATABASE_URL is missing, the database is unreachable, or credentials are invalid.
     """
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not configured. Set DATABASE_URL in backend/.env.")
     try:
         return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
     except psycopg2.OperationalError as exc:
@@ -147,6 +149,18 @@ def get_user_by_id(user_id: int) -> dict | None:
     conn = get_conn()
     c = conn.cursor()
     c.execute('SELECT id, email, name, role, email_alerts FROM users WHERE id = %s', (user_id,))
+    row = c.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def get_user_auth_by_id(user_id: int) -> dict | None:
+    """
+    Retrieve a user's authentication fields by primary key (for password/deactivation checks).
+    """
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute('SELECT id, email, password_hash, role FROM users WHERE id = %s', (user_id,))
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
@@ -325,22 +339,6 @@ def get_applications_by_user(user_id: int) -> list:
         WHERE a.user_id = %s
         ORDER BY a.created_at DESC
     ''', (user_id,))
-    rows = c.fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-def get_all_applications() -> list:
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute('''
-        SELECT a.id, a.job_id, a.user_id, a.resume_filename, a.resume_path,
-               a.ai_score, a.ai_decision, a.ai_justification, a.hr_status,
-               a.candidate_name, a.candidate_role, a.email_sent, a.created_at,
-               u.name as applicant_name, u.email as applicant_email
-        FROM applications a
-        JOIN users u ON a.user_id = u.id
-        ORDER BY a.created_at DESC
-    ''')
     rows = c.fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -651,20 +649,4 @@ def get_public_stats() -> dict:
         "total_jobs": 0,
         "total_selected": 0
     }
-
-
-def clear_application_resume(app_id: int):
-    """
-    Clear the resume path and filename for an application (called when PDF is deleted).
-    """
-    conn = get_conn()
-    c = conn.cursor()
-    c.execute(
-        '''UPDATE applications
-           SET resume_path = '', resume_filename = ''
-           WHERE id = %s''',
-        (app_id,)
-    )
-    conn.commit()
-    conn.close()
 

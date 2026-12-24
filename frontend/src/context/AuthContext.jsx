@@ -116,7 +116,7 @@ export function AuthProvider({ children }) {
      * @returns {Promise<Object>} The newly created user object.
      * @throws {Error} If validation fails, email is taken, or network fails.
      */
-    const register = async (email, password, name, role) => {
+    const register = async (email, password, name, role, inviteCode = '') => {
         // Client-side validation mirrors backend validators for immediate feedback
         if (!email || !_EMAIL_RE.test(email.trim())) {
             throw new Error('Please enter a valid email address.');
@@ -130,14 +130,21 @@ export function AuthProvider({ children }) {
         if (name.trim().length > 100) {
             throw new Error('Name must be 100 characters or fewer.');
         }
+        if (role === 'hr' && !inviteCode.trim()) {
+            throw new Error('HR invite code is required to register as HR.');
+        }
 
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), _AUTH_TIMEOUT_MS);
         try {
+            const payload = { email: email.trim().toLowerCase(), password, name: name.trim(), role };
+            if (role === 'hr') {
+                payload.invite_code = inviteCode.trim();
+            }
             const res = await fetch(`${API_URL}/api/register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: email.trim().toLowerCase(), password, name: name.trim(), role }),
+                body: JSON.stringify(payload),
                 signal: controller.signal,
             });
             const data = await res.json();
@@ -172,15 +179,21 @@ export function AuthProvider({ children }) {
      * @returns {Promise<Response>} The raw fetch Response object.
      */
     const authFetch = async (url, options = {}) => {
-        const headers = {
-            ...options.headers,
-            Authorization: `Bearer ${token}`
-        };
+        const headers = { ...options.headers };
+        if (token) {
+            headers.Authorization = `Bearer ${token}`;
+        }
         // Do not force Content-Type for FormData — browser sets it with the correct boundary
         if (!(options.body instanceof FormData)) {
             headers['Content-Type'] = headers['Content-Type'] || 'application/json';
         }
-        return fetch(`${API_URL}${url}`, { ...options, headers });
+        const res = await fetch(`${API_URL}${url}`, { ...options, headers });
+        if (res.status === 401) {
+            sessionStorage.removeItem('ats_token');
+            setToken(null);
+            setUser(null);
+        }
+        return res;
     };
 
     return (

@@ -1,24 +1,28 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { WS_URL } from '../lib/config';
+import { useAuth } from '../context/AuthContext';
 
 /**
- * Custom hook for WebSocket real-time updates.
- * Connects to the backend WebSocket and calls onMessage when a notification arrives.
- * Automatically reconnects on disconnect, up to a maximum of 10 attempts to prevent
- * infinite loops when the server is down for an extended period.
+ * Custom hook for authenticated WebSocket real-time updates.
+ * Connects to the backend WebSocket with the user's JWT and calls onMessage when a notification arrives.
+ * Automatically reconnects on disconnect, up to a maximum of 10 attempts.
  *
  * @param {function} onMessage - Callback invoked with the parsed JSON data on each message.
  * @returns {React.MutableRefObject} A ref to the current WebSocket instance.
  */
 export function useWebSocket(onMessage) {
+    const { token } = useAuth();
     const wsRef = useRef(null);
     const reconnectTimer = useRef(null);
     const reconnectAttempts = useRef(0);
+    const connectRef = useRef(null);
     const MAX_RECONNECT_ATTEMPTS = 10;
 
     const connect = useCallback(() => {
+        if (!token) return;
         try {
-            const ws = new WebSocket(WS_URL);
+            const separator = WS_URL.includes('?') ? '&' : '?';
+            const ws = new WebSocket(`${WS_URL}${separator}token=${encodeURIComponent(token)}`);
             wsRef.current = ws;
 
             ws.onopen = () => {
@@ -36,14 +40,18 @@ export function useWebSocket(onMessage) {
                 }
             };
 
-            ws.onclose = () => {
+            ws.onclose = (event) => {
+                if (event.code === 4001) {
+                    console.warn('[WS] Unauthorized connection closed.');
+                    return;
+                }
                 if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
                     console.warn('[WS] Max reconnection attempts reached. Stopping reconnect.');
                     return;
                 }
                 reconnectAttempts.current += 1;
                 console.log(`[WS] Disconnected. Reconnecting in 3s... (attempt ${reconnectAttempts.current}/${MAX_RECONNECT_ATTEMPTS})`);
-                reconnectTimer.current = setTimeout(connect, 3000);
+                reconnectTimer.current = setTimeout(() => connectRef.current?.(), 3000);
             };
 
             ws.onerror = (err) => {
@@ -52,11 +60,12 @@ export function useWebSocket(onMessage) {
             };
         } catch (e) {
             console.error('[WS] Connection failed:', e);
-            reconnectTimer.current = setTimeout(connect, 3000);
+            reconnectTimer.current = setTimeout(() => connectRef.current?.(), 3000);
         }
-    }, [onMessage]);
+    }, [onMessage, token]);
 
     useEffect(() => {
+        connectRef.current = connect;
         connect();
 
         // Send periodic pings to keep connection alive

@@ -123,5 +123,6 @@ pytest tests/ -v
 
 # Frontend
 cd frontend
-npx vitest run
+npm run lint
+npm run build
 ```

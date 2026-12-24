@@ -70,6 +70,26 @@ def upload_resume(local_path: str, filename: str) -> str:
     return public_url
 
 
+def download_resume_bytes(filename_or_url: str) -> bytes | None:
+    """
+    Download a resume PDF from the configured Supabase S3 bucket by object key or URL.
+    Returns None if the storage client is not configured or the object cannot be fetched.
+    """
+    if not s3_client or not filename_or_url:
+        return None
+
+    object_key = filename_or_url.rstrip("/").split("/")[-1]
+    if not object_key:
+        return None
+
+    try:
+        response = s3_client.get_object(Bucket=BUCKET_NAME, Key=object_key)
+        return response["Body"].read()
+    except Exception as e:
+        print(f"[STORAGE ERROR] Failed to download '{object_key}' from Supabase: {e}")
+        return None
+
+
 def delete_resume(filename: str) -> bool:
     """
     Delete a resume file from the Supabase Storage bucket by filename key.

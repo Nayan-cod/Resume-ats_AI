@@ -14,6 +14,7 @@ export default function Login() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
+    const [inviteCode, setInviteCode] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -38,6 +39,7 @@ export default function Login() {
         if (!isLogin) {
             if (!name.trim()) { setError('Full name is required.'); return; }
             if (name.trim().length > 100) { setError('Name must be 100 characters or fewer.'); return; }
+            if (role === 'hr' && !inviteCode.trim()) { setError('HR invite code is required to register as HR.'); return; }
         }
 
         setLoading(true);
@@ -46,7 +48,7 @@ export default function Login() {
             if (isLogin) {
                 user = await login(emailTrimmed, password);
             } else {
-                user = await register(emailTrimmed, password, name, role);
+                user = await register(emailTrimmed, password, name, role, inviteCode);
             }
             navigate('/dashboard');
         } catch (err) {
@@ -157,6 +159,21 @@ export default function Login() {
                                 className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
                             />
                         </div>
+
+                        {/* HR Invite Code (Register as HR only) */}
+                        {!isLogin && role === 'hr' && (
+                            <div className="relative">
+                                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-purple-400" size={18} />
+                                <input
+                                    type="password"
+                                    placeholder="HR Invite Code"
+                                    value={inviteCode}
+                                    onChange={(e) => setInviteCode(e.target.value)}
+                                    required
+                                    className="w-full pl-10 pr-4 py-3 bg-white/5 border border-purple-500/30 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500/50 transition-all"
+                                />
+                            </div>
+                        )}
 
                         {/* Forgot Password Link */}
                         {isLogin && (

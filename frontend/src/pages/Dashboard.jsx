@@ -4,7 +4,6 @@ import { useAuth } from '../context/AuthContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { Search, Bell, Plus, Briefcase, Users, CheckCircle2, XCircle, ChevronDown, ChevronUp, FileText, TrendingUp, Mail } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { API_URL } from '../lib/config';
 
 /**
  * HR Dashboard — main workspace for reviewing applications, updating statuses,
@@ -434,15 +433,20 @@ ResumeAI ATS Platform`
                                                                          ))}
                                                                      </ul>
                                                                      <div className="mt-3 text-xs text-gray-500">
-                                                                         Resume: {app.resume_path ? (
-                                                                             <a
-                                                                                 href={app.resume_path.startsWith('http') ? app.resume_path : `${API_URL}/${app.resume_path}`}
-                                                                                 target="_blank"
-                                                                                 rel="noopener noreferrer"
+                                                                         Resume: {app.has_resume || app.resume_path ? (
+                                                                             <button
+                                                                                 type="button"
+                                                                                 onClick={async () => {
+                                                                                     const res = await authFetch(`/api/applications/${app.id}/resume`);
+                                                                                     if (!res.ok) return;
+                                                                                     const blob = await res.blob();
+                                                                                     const url = URL.createObjectURL(blob);
+                                                                                     window.open(url, '_blank', 'noopener,noreferrer');
+                                                                                 }}
                                                                                  className="text-blue-600 hover:text-blue-800 underline font-medium cursor-pointer"
                                                                              >
-                                                                                 {app.resume_filename}
-                                                                             </a>
+                                                                                 {app.resume_filename || 'View Resume'}
+                                                                             </button>
                                                                          ) : (
                                                                              <span className="text-gray-400 italic font-medium">Deleted (Decision Made)</span>
                                                                          )}

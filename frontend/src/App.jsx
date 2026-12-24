@@ -14,8 +14,10 @@ import Settings from './pages/Settings';
 import PublicScreen from './pages/PublicScreen';
 import Chatbot from './components/layout/Chatbot';
 
-// Protected Route wrapper
-function ProtectedRoute({ children, requiredRole }) {
+const VALID_ROLES = new Set(['hr', 'candidate']);
+
+// Protected Route wrapper (deny-by-default)
+function ProtectedRoute({ children, requiredRole, allowedRoles }) {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -26,20 +28,24 @@ function ProtectedRoute({ children, requiredRole }) {
     );
   }
 
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user || !VALID_ROLES.has(user.role)) {
+    return <Navigate to="/login" replace />;
+  }
 
-  if (requiredRole && user.role !== requiredRole) {
+  const permitted = allowedRoles || (requiredRole ? [requiredRole] : null);
+  if (permitted && !permitted.includes(user.role)) {
     return <Navigate to="/dashboard" replace />;
   }
 
   return children;
 }
 
-// Dashboard router — shows different dashboard based on role
+// Dashboard router — shows different dashboard based on role, deny by default
 function DashboardRouter() {
   const { user } = useAuth();
   if (user?.role === 'hr') return <Dashboard />;
-  return <CandidateDashboard />;
+  if (user?.role === 'candidate') return <CandidateDashboard />;
+  return <Navigate to="/login" replace />;
 }
 
 function AppRoutes() {

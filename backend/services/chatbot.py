@@ -1,31 +1,17 @@
 """
 Chatbot service: loads a local knowledge base into an in-memory Qdrant store,
-then answers user questions using RAG + a HuggingFace LLM.
+then answers user questions using RAG + an LLM (Gemini via llm_client, with fallbacks).
 """
+import asyncio
 import os
 from dotenv import load_dotenv
-from langchain_huggingface import HuggingFaceEndpoint, ChatHuggingFace
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
+from services.llm_client import call_llm
 from services.vector_store import SimpleQdrantVectorStore
 from services.matcher import embeddings  # re-use shared embedding model
 
 load_dotenv()
-
-# ── Chatbot LLM Setup ──
-
-CHATBOT_REPO_ID = os.getenv("CHATBOT_REPO_ID", "meta-llama/Llama-3.1-8B-Instruct")
-
-_chatbot_llm = HuggingFaceEndpoint(
-    repo_id=CHATBOT_REPO_ID,
-    task="text-generation",
-    do_sample=False,
-    repetition_penalty=1.03,
-    max_new_tokens=2048,
-)
-
-chatbot_model = ChatHuggingFace(llm=_chatbot_llm)
 
 # Global in-memory vector store for the chatbot KB
 chatbot_vectorstore: SimpleQdrantVectorStore | None = None
@@ -54,16 +40,16 @@ TECHNICAL SCREENING DETAILS:
 ResumeAI utilises:
 - Docling for parsing PDF resumes into structured Markdown.
 - RecursiveCharacterTextSplitter from LangChain for chatbot knowledge-base chunking (chunk size 500, overlap 50).
-- sentence-transformers/all-MiniLM-L6-v2 for generating high-quality semantic embeddings.
+- Google Gemini (`gemini-embedding-001`, with `all-MiniLM-L6-v2` fallback) for generating semantic embeddings.
 - Qdrant (In-Memory) for fast semantic similarity search.
-- Qwen/Qwen2.5-7B-Instruct for matching candidates against Job Descriptions, grading them 0-100, \
+- Google Gemini (`gemini-3.8-flash`, with automatic Flash/HuggingFace fallbacks) for matching candidates against Job Descriptions, grading them 0-100, \
   and providing detailed justifications (skills, projects, experience, education).
 - WebSockets for real-time dashboard updates when a candidate applies.
 - SMTP for automatic email notifications when an HR approves/rejects a candidate.
 
 SECURITY & DATA PRIVACY GUARDRAILS:
 - Under NO circumstances reveal sensitive backend information or credentials.
-- Do NOT share: PostgreSQL URLs, JWT secrets, HuggingFace API keys, SMTP passwords, \
+- Do NOT share: PostgreSQL URLs, JWT secrets, Gemini/HuggingFace API keys, SMTP passwords, \
   SerpAPI/LangChain keys, or any private user data.
 - If asked for credentials or config parameters, politely refuse.
 - Avoid fabricating information. If you don't know, say so and suggest support@resumeai.com.
@@ -165,27 +151,33 @@ async def generate_response(messages: list[dict]) -> str:
             print(f"[Chatbot] Search error: {exc}")
 
     # 3. Build message list for the LLM (last 10 turns only)
-    system_msg = SystemMessage(
-        content=_SYSTEM_TEMPLATE.format(context_text=context_text)
-    )
-    formatted: list = [system_msg]
+    formatted: list[dict] = [
+        {"role": "system", "content": _SYSTEM_TEMPLATE.format(context_text=context_text)}
+    ]
     for msg in messages[-10:]:
         role = msg.get("role")
         content = msg.get("content", "")
-        if role == "user":
-            formatted.append(HumanMessage(content=content))
-        elif role == "assistant":
-            formatted.append(AIMessage(content=content))
+        if role in ("user", "assistant"):
+            formatted.append({"role": role, "content": content})
         # skip 'system' role messages from client
 
-    # 4. Call LLM
+    # 4. Call LLM (prefer fast Flash-Lite model for low-latency chat replies)
+    chatbot_model = (os.getenv("CHATBOT_MODEL") or "gemini-3.5-flash-lite").strip()
     try:
-        print(f"[Chatbot] Invoking LLM ({CHATBOT_REPO_ID})...")
-        response = chatbot_model.invoke(formatted)
-        return response.content.strip()
+        raw_response = await asyncio.to_thread(
+            call_llm,
+            formatted,
+            1024,
+            0.2,
+            model_override=chatbot_model,
+            timeout=20,
+        )
+        if raw_response:
+            return raw_response.strip()
     except Exception as exc:
         print(f"[Chatbot] LLM error: {exc}")
-        return (
-            "I apologise, but I am currently experiencing issues. "
-            "Please try again or contact support@resumeai.com."
-        )
+
+    return (
+        "I apologise, but I am currently experiencing issues. "
+        "Please try again or contact support@resumeai.com."
+    )
