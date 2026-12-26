@@ -5,8 +5,8 @@ python-dotenv
 requests
 pypdf
 docling
-langchain
-langchain-community
+langchain-core
+langchain-text-splitters
 langchain-huggingface
 langsmith
 qdrant-client

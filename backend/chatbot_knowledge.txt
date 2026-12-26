@@ -1,164 +1,159 @@
-ResumeAI Platform Knowledge Base
-================================
-
-About ResumeAI:
-ResumeAI is a state-of-the-art applicant tracking system (ATS) designed for MNC companies to streamline their hiring process. It uses advanced artificial intelligence to analyze resumes, detect fraud, and rank candidates based on semantic matching rather than simple keywords.
-
-Contact Support:
-For support, feedback, or enterprise sales, contact our team at support@resumeai.com or visit the Contact page on our website.
-
-Pricing Plans:
-1. Starter Plan ($49/month):
-   - Suitable for startups or small teams.
-   - Screen up to 100 resumes per month.
-   - Basic matching analysis and email support.
-2. Professional Plan ($149/month):
-   - Best for growing companies.
-   - Screen up to 500 resumes per month.
-   - Deep semantic analysis, fraud detection, and priority support.
-3. Enterprise Plan (Custom pricing):
-   - Designed for large MNCs.
-   - Screen up to 1500 resumes per month.
-   - Custom AI models, 24/7 support, and API access.
-
-Candidate Features:
-- Seamless registration and login using email.
-- Complete job board displaying all active job openings posted by HR.
-- Simple application process: upload resume (PDF format) and submit.
-- Real-time application tracking dashboard to view history and status (Processing, Pending, Approved, Rejected).
-
-HR/Recruiter Features:
-- Multi-job posting dashboard. HRs can create new job descriptions (JDs) with specific requirements.
-- Applicant list view: candidates are automatically ranked and sorted by their AI screening match score.
-- Detailed AI scoring (0-100) and actionable reasoning (matching skills, missing skills, projects complexity, and experience relevance).
-- Real-time updates: whenever a candidate applies, the dashboard updates instantly using WebSockets.
-- Decision panel: select "Approve" or "Reject" to trigger automated emails (via SMTP) to candidates with their status.
-- Automatic Resume Deletion: As soon as HR makes an Approve or Reject decision, the PDF resume is permanently deleted from Supabase cloud storage to protect candidate privacy. Only the screening score and justification remain in the PostgreSQL database.
-
-Frequently Asked Questions (FAQs):
-Q: What types of files are supported for resume upload?
-A: Currently, only PDF format (.pdf) is supported.
-
-Q: Is my candidate data secure?
-A: Yes. All uploaded resumes are saved securely in Supabase Cloud Storage. Furthermore, as soon as the HR recruiter approves or rejects an application, the candidate's PDF resume file is permanently deleted from storage, and only the AI score and matching justification are retained in the database for tracking. No personal candidate details are sent to external third parties.
-
-Q: What model is used for matching?
-A: The system uses Qwen/Qwen2.5-7B-Instruct for matching reasoning and sentence-transformers/all-MiniLM-L6-v2 for semantic embeddings.
-
-Q: Can candidates apply multiple times to the same job?
-A: No, candidates can only submit one application per job posting to prevent spam.
-
----
-
-Technical Documentation & Architecture
+ResumeAI ATS — Platform Knowledge Base
 ======================================
 
-Overview:
-The Resume Matcher is an AI-powered application designed to analyze resumes against job descriptions (JDs). It automates the screening process by parsing PDF resumes, extracting key skills, and using a Large Language Model (LLM) to score candidates and provide justification for hiring decisions.
+About ResumeAI ATS:
+ResumeAI is an AI-powered Applicant Tracking System (ATS) built for startups, growing companies, and enterprise/MNC hiring teams. It automates resume screening by parsing PDF resumes into structured Markdown, redacting personally identifiable information (PII) for unbiased review, evaluating candidates semantically against Job Descriptions (JDs) using Google Gemini LLMs, and providing explainable 0-100 match scores with detailed justifications.
 
-Technology Stack:
+Contact & Support:
+For support, feedback, onboarding, or enterprise sales inquiries, contact our team at support@resumeai.com.
+
+---
+
+Pricing Plans & Comparison
+==========================
+
+1. Starter Plan — $49/month:
+   - Best for startups and small hiring teams.
+   - Screen up to 100 resumes per month.
+   - Basic AI resume-to-JD matching analysis and structured scoring (0-100).
+   - Candidate portal, HR job-posting dashboard, and email support.
+
+2. Professional Plan — $149/month (Most Popular):
+   - Best for growing companies with active recruiting pipelines.
+   - Screen up to 500 resumes per month.
+   - Deep semantic analysis with detailed skill-gap and project justifications.
+   - Fraud/exaggeration detection checks and priority support.
+   - Custom SMTP email configuration (encrypted with AES-256 Fernet) and real-time analytics dashboard.
+
+3. Enterprise Plan — Custom Pricing:
+   - Designed for large organizations and MNCs with high-volume hiring.
+   - Unlimited resume screenings per month.
+   - Custom AI model configurations and dedicated API access.
+   - 24/7 dedicated support, custom onboarding, and tailored retention/security policies.
+
+Pricing FAQs:
+Q: Which plan is right for me?
+A: Choose Starter ($49/mo) if you screen up to 100 resumes/month, Professional ($149/mo) for up to 500 resumes/month with priority support and deeper analysis, or Enterprise (Custom pricing) for unlimited volume, custom AI models, API access, and 24/7 support.
+
+Q: Does ResumeAI offer a live demo before choosing a plan?
+A: Yes. Visitors can click "Try AI Screening" (or visit /screen) to test the AI resume screener live with any PDF resume and job description—no login required.
+
+Q: Can I upgrade or discuss custom enterprise pricing?
+A: Yes. Contact support@resumeai.com for Enterprise quotes, high-volume needs, or custom integrations.
+
+---
+
+Services & Features
+===================
+
+Candidate Portal Features:
+- Email registration and login with bcrypt-hashed passwords.
+- Browse all active job postings created by HR teams (internal HR user IDs are hidden).
+- Simple one-click application flow: upload a PDF resume (max 5 MB) and submit.
+- Duplicate-application prevention: candidates can apply once per job posting.
+- Real-time application tracking dashboard showing job title, date applied, AI score, AI decision, and HR status (Processing, Pending, Approved, Rejected).
+- Real-time status notifications via authenticated WebSockets when an HR makes a decision.
+
+HR / Recruiter Portal Features:
+- Invite-gated HR registration: creating an HR account requires a valid HR_INVITE_CODE.
+- Multi-job posting dashboard to create and manage job descriptions (JDs).
+- Ranked applicant rosters automatically sorted by AI match score (highest first).
+- Explainable AI scorecards (0-100) with structured justification covering:
+  * Skills Match (up to 40 points)
+  * Experience Relevance (up to 30 points; freshers automatically receive the full 30 points on entry-level roles)
+  * Project Complexity (up to 20 points)
+  * Education Alignment (up to 10 points)
+- Analytics Dashboard with pipeline breakdown (Shortlisted, Pending, Hired, Rejected), application timeline, and top matching skills.
+- Decision workflow: Approve or Reject candidates with optional customized decision emails via SMTP, plus bulk release of pending decision emails.
+- Real-time dashboard updates pushed exclusively to the owning HR via authenticated WebSockets.
+- Custom SMTP Settings: HRs can connect their own outgoing mail server (e.g., Gmail with App Password or Office 365) from Settings -> Email SMTP.
+
+Public AI Screening Demo (/screen):
+- Instant resume-to-JD analysis widget accessible from the landing page without login.
+- Protected by PDF magic-byte verification, 5 MB file limit, filename sanitization, and rate limiting.
+
+Account & Settings Management:
+- Update display profile name and email notification preferences.
+- Change password (requires verifying current password).
+- Permanent account deactivation (requires typing DELETE and verifying account password; cascades cleanly via PostgreSQL foreign keys).
+
+---
+
+Security & Data Privacy Architecture
+====================================
+
+ResumeAI enforces defense-in-depth security across authentication, authorization, data privacy, AI processing, file handling, and communications:
+
+1. Access Control & Authorization:
+   - Deny-by-default AccessControlMiddleware protects every backend endpoint outside the explicit public allowlist; unauthenticated requests receive HTTP 401.
+   - Role-Based Access Control (RBAC): HR-only endpoints (/api/hr/*, /api/candidates, /docs, /openapi.json) return 403 for candidates; candidate-only endpoints (/api/my-applications, /api/jobs/{job_id}/apply) return 403 for HRs.
+   - Object-Level Authorization (OLA / IDOR protection): centralized ownership checks (authorize_job_owner, authorize_application_access) ensure HRs can only view or modify their own jobs/applications, and candidates can only view their own applications and resumes.
+   - HR Invite Code Gate: registering as role="hr" requires a valid HR_INVITE_CODE verified with constant-time comparison (fails closed with 403 if unset).
+
+2. Authentication & Session Security:
+   - Passwords are hashed with bcrypt (random salt per user).
+   - API authentication uses HS256-allowlisted JWTs (24-hour expiry) verified on every request against live PostgreSQL user records and authoritative database roles (deleted/deactivated users and spoofed role claims are rejected).
+   - Password reset tokens (15-minute expiry, purpose="password_reset") cannot be used as API Bearer tokens; reset links are only built from allowlisted frontend origins to prevent host poisoning.
+   - Production fail-closed checks refuse startup if JWT_SECRET, SMTP_ENCRYPTION_KEY, or DATABASE_URL are missing or set to insecure defaults.
+   - Frontend stores JWTs in sessionStorage (cleared when the tab closes and automatically cleared on 401 responses) and enforces deny-by-default route guards.
+
+3. Candidate Privacy & Resume Data Protection:
+   - Automatic PII Anonymization: Before any resume is sent to an external LLM, privacy.py scrubs candidate names (using database-anchored matching), email addresses, phone numbers, and LinkedIn/GitHub/general URLs to eliminate bias and protect privacy.
+   - Private Resume Streaming: The unauthenticated /uploads static directory is disabled. Resumes are stored in Supabase S3-compatible Storage and streamed only through ownership-verified GET /api/applications/{app_id}/resume; raw storage paths are stripped from API JSON responses.
+   - Automatic Delete-on-Decision: As soon as HR approves or rejects an application, the candidate's PDF resume is permanently deleted from cloud storage and cleared from the database, retaining only the AI score and justification.
+
+4. File Upload, Injection & Abuse Defenses:
+   - Strict PDF Validation: Uploads verify .pdf extension, 5 MB maximum size, and %PDF- magic-byte headers; temporary files use UUID-prefixed sanitized filenames and are deleted immediately after parsing.
+   - Parameterized SQL Queries: All PostgreSQL queries use psycopg2 %s parameterized placeholders (zero string interpolation).
+   - Prompt-Injection Hardening: Untrusted resume and JD text are wrapped in <resume> and <job_description> delimiters with ignore-instructions rules; matcher scores are clamped to 0-100 and decisions restricted to Select/Hold/Reject/Error. Chatbot messages only allow user/assistant roles (blocking client-supplied system roles) with strict length and count limits.
+   - HTML Email Escaping: Candidate names, job titles, reset links, and custom email bodies are escaped with html.escape() before rendering into HTML emails.
+   - SMTP SSRF Protection: Custom SMTP hosts block localhost, .local, .internal, loopback, private RFC1918, link-local/metadata (169.254.169.254), multicast, reserved, and unresolvable IPs; ports are restricted to standard mail ports (25, 465, 587, 2525).
+   - Encrypted SMTP Credentials: HR SMTP passwords are encrypted at rest with AES-256 Fernet (SMTP_ENCRYPTION_KEY) and never returned in plaintext (UI displays ********).
+
+5. Network, CORS, WebSocket & Secret Hygiene:
+   - Strict CORS allowlist (no wildcard preview domain trust by default).
+   - WebSocket Security: /ws validates handshake Origin headers (rejecting untrusted origins with code 4003) and optional ?token= JWTs (rejecting invalid tokens with code 4001). Private events (new_application, status_update) are delivered only to the owning HR and candidate; anonymous connections receive only aggregate public stats.
+   - HTTP Security Headers: X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy: strict-origin-when-cross-origin, and Strict-Transport-Security in production.
+   - Sliding-Window Rate Limiting: Protects /api/login (10/min), /api/register (5/min), /api/forgot-password (5/min), /analyze (10/min), and /api/chat (20/min) against brute force and LLM cost abuse.
+   - Secret Hygiene: All confidential keys live exclusively in backend environment variables; frontend builds load only public VITE_* variables, and .env/.env.* files are git-ignored.
+
+---
+
+Technical Architecture & AI Models
+==================================
 
 Backend:
-- Framework: FastAPI (Python 3.10+)
-  - Provides high-performance, async support, and an excellent ecosystem for AI/Data applications.
-- Parsing: Docling (via DocumentConverter)
-  - Provides advanced PDF-to-Markdown conversion that preserves layout structures, lists, and headers better than simple text extraction.
-- Orchestration: LangChain
-  - Provides a unified interface for interacting with LLMs, managing prompts, and connecting to vector stores.
+- FastAPI (Python 3.10+) with async endpoints and Pydantic validation.
+- PostgreSQL (Supabase) with ON DELETE CASCADE foreign keys.
+- Qdrant (In-Memory) vector store for chatbot RAG retrieval (chunk size 500, overlap 50, top 4 chunks per query).
+- IBM Docling PDF-to-Markdown parser with automatic pypdf fallback.
+- Supabase S3-compatible storage (boto3) for resume PDFs.
 
-AI & Models:
-- LLM: Qwen/Qwen2.5-7B-Instruct (via langchain_huggingface.ChatHuggingFace)
-  - A highly capable model that balances performance and speed, offering high-quality reasoning tasks like resume scoring.
-- Embeddings: sentence-transformers/all-MiniLM-L6-v2
-  - Lightweight, fast, and effective model for semantic vector representation.
-- Vector Database: Qdrant (In-Memory)
-  - Efficient similarity search for RAG (Retrieval-Augmented Generation). Running in-memory allows for zero-setup deployments.
-
-Step-by-Step Resume Screening Workflow:
-
-1. Document Parsing (Docling):
-   - User uploads a PDF resume.
-   - Backend saves it temporarily in the `temp/` folder.
-   - Docling converts the PDF into structured Markdown text, preserving formatting, columns, lists, and layout. It falls back to pypdf on error.
-2. Privacy Redaction:
-   - The parsed resume is processed by the Custom PII Anonymizer, which targets and masks candidate names (using database matching), email addresses, phone numbers, and social URLs (LinkedIn, GitHub).
-3. LLM Matching & Scoring (Qwen LLM):
-   - The full anonymized resume (up to 16,000 characters) and Job Description (up to 5,000 characters) are sent directly to the Qwen/Qwen2.5-7B-Instruct LLM.
-   - The LLM scores the candidate based on a point rubric (Skills: 40, Experience: 30, Projects: 20, Education: 10) and returns a structured JSON scorecard.
-4. Post-Processing & Real-time Update:
-   - The backend cleans up any name placeholders from the JSON and updates PostgreSQL.
-   - Real-time updates are pushed via WebSockets to the HR Recruiter dashboard.
-   - A prompt is constructed with recruiter role guidelines.
-   - The LLM analyzes the match and outputs a structured JSON:
-     * candidate_name
-     * candidate_role
-     * score (0-100)
-     * decision (Select/Hold/Reject)
-     * justification (structured points about matching/missing skills, experience, projects)
-5. Response & Action:
-   - The backend parses and sanitizes the JSON response, saving the application to the PostgreSQL database.
-   - Real-time notification updates are broadcast via WebSockets, and automatic SMTP email alerts are triggered upon HR decision updates.
+AI & Embeddings (via unified llm_client.py):
+- Resume Matching Model: Google Gemini (gemini-3.6-flash by default via GEMINI_MODEL), with automatic fallback across Gemini Flash models on 404/429/503/timeouts and a 5-minute cooldown cache to skip unavailable models.
+- Chatbot Model: Google Gemini Flash-Lite (gemini-3.5-flash-lite via CHATBOT_MODEL) for fast, low-latency responses.
+- Embeddings Model: Google Gemini gemini-embedding-001 (3072-dimensional vectors), with optional HuggingFace sentence-transformers/all-MiniLM-L6-v2 fallback.
+- Multi-Provider Fallback: llm_client.py supports Groq -> Gemini -> OpenRouter -> OpenAI -> HuggingFace Router.
 
 ---
 
-Website Component & Page Details
+Frequently Asked Questions (FAQs)
 =================================
 
-1. Landing Page:
-   - Navbar: Contains navigation links (Home, Features, Pricing, Login / Register, Try AI Screening).
-   - Hero Section: Captivating headers, subtext about MNC-level screening, and primary buttons.
-   - Live Screening Demo Widget: Clicking "Try AI Screening" opens a modal containing a Drag-and-Drop file uploader and a Job Description text area. Users can test the resume screening process in real-time.
-   - Features Grid: Explains the core capabilities (Semantic Analysis, Fraud Detection, Explainable Results).
-   - Pricing Grid: Shows Starter, Professional, and Enterprise plans.
-   - Footer: Site copyright.
+Q: What file formats are supported for resume upload?
+A: Only valid PDF files (.pdf, max 5 MB, verified with %PDF- magic bytes) are accepted.
 
-2. Auth (Login & Registration) Page:
-   - Clean, animated form to sign in or register.
-   - Contains a toggle switch for role selection: Candidate vs. HR Recruiter.
-   - Redirects to their respective dashboard upon validation.
+Q: Is my candidate data and resume secure?
+A: Yes. Resumes are anonymized before LLM evaluation, stored privately and accessed only through ownership-verified endpoints, and permanently deleted from storage once HR makes an Approve or Reject decision. Passwords use bcrypt, SMTP credentials use AES-256 Fernet encryption, and all endpoints enforce deny-by-default authentication and role/ownership checks.
 
-3. HR Dashboard:
-   - Statistics Cards: Row showing total jobs, total applications received, number of AI shortlisted applicants, and number of approved applicants.
-   - Job Selector Tabs: Displays all job postings created by the HR, along with badge counters of applicants for each job.
-   - Applications Table: Displays candidates ranked by their AI match score. Shows Candidate name, email, AI Score, AI Decision, HR status, and Actions (Approve/Reject buttons).
-   - Expanded Application View: Clicking details displays the AI Justification (points list detailing matched skills, missing skills, experience relevance, project complexity) and a hyperlink to view the candidate's PDF resume.
-   - New Job Posting Modal: Floating modal triggered by the "New Job Posting" button. Contains input fields for Job Title and Job Description to post new openings.
+Q: What AI models power ResumeAI?
+A: Resume evaluation uses Google Gemini (gemini-3.6-flash with automatic Flash fallback), the support chatbot uses gemini-3.5-flash-lite for fast answers, and semantic embeddings use gemini-embedding-001 (with all-MiniLM-L6-v2 fallback).
 
-4. Candidate Dashboard:
-   - Job Board: Lists open jobs posted by recruiters, including job titles, descriptions, and HR names.
-   - Application Upload: Drag-and-Drop area allowing candidates to upload their PDF resume.
-   - Application Status Table: Lists jobs applied to, showing job details, applied date, AI score, AI decision, and current HR status.
+Q: Can candidates apply multiple times to the same job?
+A: No. Each candidate can submit only one application per job posting.
 
----
+Q: Can anyone register as an HR recruiter?
+A: No. HR registration requires a valid HR_INVITE_CODE configured on the server; candidate registration is open.
 
-Detailed AI Resume Screening Process:
-The ATS uses a multi-stage pipeline to evaluate candidate resumes:
-1. **PDF Conversion**: When a candidate uploads their resume, the backend converter (Docling with automated pypdf fallback) converts the PDF into structured Markdown, retaining columns, bullet points, headers, and layouts.
-2. **PII Anonymization**: Before sending any resume data to the Large Language Model (LLM), the text passes through a custom privacy layer. It uses regex and database-matched candidate metadata to redact names, email addresses, phone numbers, and social URLs (LinkedIn, GitHub) with anonymous placeholders like [NAME] and [EMAIL]. This ensures data privacy and eliminates unconscious recruiter bias during screening.
-3. **LLM Evaluation (Qwen)**: The job description (up to 5,000 characters) and the full anonymized resume text (up to 16,000 characters) are sent directly to the Qwen LLM. 
-4. **Scoring Breakdown**: The LLM evaluates alignment and scores the candidate out of 100 based on:
-   - *Skills Match (up to 40 points)*: Key technical and soft skills requested in the JD.
-   - *Experience Relevance (up to 30 points)*: Relevance and timeline of prior experience (freshers are automatically awarded the full 30 points).
-   - *Project Complexity (up to 20 points)*: Projects, impact, and complexity.
-   - *Education alignment (up to 10 points)*: Degree fields and credentials.
-5. **Real-time Push**: The evaluation JSON is parsed and immediately broadcasted to the HR dashboard using WebSockets.
-
----
-
-How HR Recruiters Can Add Custom SMTP Settings:
-Each HR user can configure their own outbound SMTP email server to send candidate decision emails from their domain.
-To configure SMTP settings:
-1. Log in to the recruiter dashboard on the platform.
-2. Click **Settings** in the left sidebar menu.
-3. Go to the **Email SMTP** tab.
-4. Enter your SMTP details:
-   - **SMTP Host**: The outgoing mail server hostname (e.g. `smtp.gmail.com` for Gmail, `smtp.office365.com` for Office 365, etc.).
-   - **SMTP Port**: The port used (typically `587` for STARTTLS or `465` for SSL/TLS).
-   - **SMTP Email (From Address)**: The email address sending the mails.
-   - **SMTP Password / App Password**: Your account password (Note: For Gmail accounts, you must create and enter a 16-character Google App Password rather than your standard account password).
-5. Click **Save Changes**.
-
-Security & Encryption details for SMTP settings:
-- Once saved, your SMTP password is encrypted on the backend server using AES-256 encryption via a secure Fernet key (configured via `SMTP_ENCRYPTION_KEY`).
-- Plaintext password keys are never saved in the database or returned back to the browser; the form only shows a redacted indicator `********` once credentials have been set.
-
+Q: How do HR recruiters configure custom SMTP email?
+A: Log in to the HR dashboard -> Settings -> Email SMTP -> enter SMTP Host, Port (25, 465, 587, or 2525), Sender Email, and App Password (for Gmail, use a 16-character Google App Password) -> Save Changes. The password is encrypted with AES-256 Fernet and never returned in plaintext.
