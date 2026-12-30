@@ -22,6 +22,7 @@ _ALLOWED_ORIGINS = {
     "http://localhost:5173",
     "http://localhost:3000",
     "https://resume-ats-ai-theta.vercel.app",
+   
 }
 _DEFAULT_FRONTEND_ORIGIN = os.getenv("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")
 
